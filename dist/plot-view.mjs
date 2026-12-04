@@ -1,7 +1,7 @@
-import { bearingVector, clamp, plantCatalog } from './model.mjs?v=facade';
+import { bearingVector, clamp, plantCatalog } from './model.mjs?v=boundary';
 import { plantCutout } from './plant-visual.mjs?v=garden-release';
 import { drawStreetLabels, drawStreetLines } from './street-view.mjs?v=facade';
-import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs?v=facade';
+import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs?v=boundary';
 
 const colorKeys = ['plot-paper', 'plot-grid', 'plot-grid-major', 'plot-lawn', 'plot-lawn-3d', 'plot-earth',
   'plot-boundary', 'plot-boundary-halo', 'plot-shadow', 'plot-night', 'plot-ink', 'plot-text-halo', 'plot-muted', 'plot-select',
@@ -15,6 +15,27 @@ let palette;
 const plantArtwork = new Map();
 const plantIDs = Object.fromEntries(Object.values(plantCatalog).map(({ id, name }) => [name, id]));
 
+function plantMarker(view, { x, y, height, width, depth, kind, plantId }) {
+  const z = view.top ? 0 : kind === 'tree' ? height * .57 : kind === 'shrub' ? height * .5 : .25;
+  const point = view.project(x, y, z);
+  const size = Math.max(22, view.scale * Math.max(width, depth) * (plantId && kind === 'plant' ? 1.8 : 1.07));
+  return { point, size };
+}
+
+export function plantAtScreen(view, features, [x, y]) {
+  let nearest, nearestDistance = Infinity;
+  for (const item of features) {
+    if (!featureTypes[item.kind].crown) continue;
+    const { point: [px, py], size } = plantMarker(view, item);
+    const distance = Math.hypot(x - px, y - py);
+    if (distance <= size / 2 + 5 && distance < nearestDistance) {
+      nearest = item;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
 function plantSymbol(ctx, view, feature, redraw) {
   const id = feature.plantId ?? plantIDs[feature.label];
   if (!id) return false;
@@ -26,8 +47,7 @@ function plantSymbol(ctx, view, feature, redraw) {
   }
   const artwork = plantArtwork.get(id);
   if (!artwork.complete || !artwork.naturalWidth) return false;
-  const [x, y] = view.project(feature.x, feature.y, view.top ? 0 : Math.max(.32, feature.height * .57));
-  const size = Math.max(19, view.scale * feature.width * (feature.kind === 'plant' ? 1.8 : 1.07));
+  const { point: [x, y], size } = plantMarker(view, feature);
   ctx.drawImage(artwork, x - size / 2, y - size / 2, size, size);
   return true;
 }
@@ -64,7 +84,7 @@ function camera(plot, options, width, height) {
     const px = (x - centerX) / scale, py = (y - centerY) / (scale * pitch);
     return [cx + px * c + py * s, cy - px * s + py * c];
   };
-  return { project, unproject, scale, c, s, top };
+  return { project, unproject, scale, c, s, top, pitch };
 }
 
 function painter(ctx, project) {
@@ -188,8 +208,7 @@ function vegetation(ctx, paint, view, feature, selected, redraw) {
   const { x, y, height, width, depth, kind } = feature;
   const top = kind === 'plant' ? .85 : height;
   const low = kind === 'tree' ? height * .28 : 0;
-  const mid = (top + low) / 2;
-  const [px, py] = view.project(x, y, mid);
+  const { point: [px, py] } = plantMarker(view, feature);
   const [gx, gy] = view.project(x, y);
   if (kind === 'tree') {
     ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(px, py);
@@ -227,9 +246,10 @@ function drawLabel(ctx, paint, view, feature, selected, canvasWidth) {
   const structure = featureTypes[kind].solid && !linear;
   const typeScale = view.scale;
   if (source === 'Mapped footprint' && !host && !selected) return;
-  if (!selected && (kind === 'plant' || kind === 'shrub' || kind === 'path' || kind === 'patio') && typeScale < 11) return;
+  if (!selected && (feature.plantId || kind === 'plant')) return;
+  if (!selected && (kind === 'shrub' || kind === 'path' || kind === 'patio') && typeScale < 11) return;
   if (!selected && !host && typeScale < 5 && !zone && !structure) return;
-  const measure = linear ? `${number.format(feature.width)} m` : zone || structure || selected ? `${number.format(areaOf(points))} m²` : '';
+  const measure = linear ? `${number.format(feature.width)} m` : zone || structure ? `${number.format(areaOf(points))} m²` : '';
   ctx.font = `${selected ? 750 : 650} ${selected ? 12 : 11}px ${palette.font}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -238,10 +258,15 @@ function drawLabel(ctx, paint, view, feature, selected, canvasWidth) {
     ctx.lineWidth = 3.1; ctx.strokeStyle = paint.color('text-halo'); ctx.lineJoin = 'round'; ctx.strokeText(text, x, y);
     ctx.fillStyle = paint.color('ink'); ctx.fillText(text, x, y);
   };
-  if (kind === 'shrub' && !selected && label !== 'Elder' && view.top) {
+  if (featureTypes[kind].crown && selected) {
+    const { point: [symbolX, symbolY], size } = plantMarker(view, feature);
+    const half = ctx.measureText(label).width / 2 + 5;
+    const x = clamp(symbolX, half, Math.max(half, canvasWidth - half));
+    paintLine(label, x, Math.max(10, symbolY - size / 2 - 9));
+  } else if (kind === 'shrub' && view.top) {
     const labelWidth = ctx.measureText(label).width;
     const x = Math.min(canvasWidth - labelWidth / 2 - 7, px + labelWidth / 2 + 11);
-    const y = label === 'Raspberries' ? py + 11 : py;
+    const y = py;
     if (x > px + labelWidth / 2) {
       ctx.beginPath();
       ctx.moveTo(px + 4, py);
@@ -274,6 +299,20 @@ function drawDraft(ctx, paint, view, points) {
   }
 }
 
+function drawPlotStreets(ctx, streets, view) {
+  if (view.top) return drawStreetLines(ctx, streets, view.project, view.scale);
+  if (!streets.length) return;
+  const baseline = view.project(0, 0)[1];
+  ctx.save();
+  ctx.translate(0, baseline);
+  ctx.scale(1, view.pitch);
+  drawStreetLines(ctx, streets, (x, y) => {
+    const [px, py] = view.project(x, y);
+    return [px, (py - baseline) / view.pitch];
+  }, view.scale);
+  ctx.restore();
+}
+
 export function paintPlot(canvas, { plot, exposure, solar, mode, selected, inspection, draft = [], angle, pan, zoom, streets = [], dragging, redraw }) {
   const frame = canvasSurface(canvas);
   if (!frame) return null;
@@ -290,12 +329,12 @@ export function paintPlot(canvas, { plot, exposure, solar, mode, selected, inspe
     && bounds.minY < plot.bounds.maxY + 14 && bounds.maxY > plot.bounds.minY - 14)
     .map((item) => item.id === dragging?.id ? { ...dragging, points: geometryOf(dragging), holes: dragging.holes ?? [] } : item);
   const boundary = { stroke: 'boundary', dash: plot.boundaryType.startsWith('Estimated') ? [7, 5] : [], weight: 2.4 };
-  drawStreetLines(ctx, streets, view.project, view.scale * (view.top ? 1 : .8));
+  drawPlotStreets(ctx, streets, view);
   if (view.top) {
     paint.polygon(plot.boundary, { fill: 'lawn' });
     if (mode === 'sun') drawExposure(ctx, paint, view, plot, exposure);
     drawGrid(ctx, width, height, view);
-    if (mode === 'plan' && streets.length) drawStreetLines(ctx, streets, view.project, view.scale);
+    if (streets.length) drawStreetLines(ctx, streets, view.project, view.scale);
     drawFeature2d(paint, features, selected);
     for (const feature of features) if (feature.plantId) plantSymbol(ctx, view, feature, redraw);
   } else {

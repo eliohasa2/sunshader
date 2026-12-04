@@ -6,7 +6,7 @@ import {
 } from '../dist/model.mjs';
 import {
   areaOf, boundsOf, calculateExposure, centerOf, exposureBand, geometryOf, initialPlot, litAt,
-  outlineIssue, preparePlot, rayFor, sampleInterval, zoneCells,
+  outlineIssue, preparePlot, rayFor, restorePlot, sampleInterval, zoneCells,
 } from '../dist/plot-model.mjs';
 
 const juneSolstice = dateAt(2026, 5, 21);
@@ -247,6 +247,37 @@ test('starts with no features and derives the addressed study outline from mappe
   assert.equal(live.features[0].minHeight, 2);
   assert.deepEqual(live.features[0].holes, host.holes);
   assert.deepEqual(boundsOf(live.boundary), { minX: -13, minY: -12, maxX: 13, maxY: 12 });
+});
+
+test('road-aware estimates stay back from mapped streets and preserve a measured outline', () => {
+  const host = footprint(-4, -3, 8, 6, 9, { host: true });
+  const before = initialPlot({ buildings: [host] });
+  const street = { kind: 'minor', points: [[-25, 10], [25, 8]] };
+  const bridge = { kind: 'primary', bridge: true, points: [[-25, -8], [25, -8]] };
+  const driveway = { kind: 'service', points: [[9, -18], [9, 18]] };
+  const site = { buildings: [host], streets: [street, bridge, driveway] };
+  const updated = restorePlot(site, before);
+  assert.ok(updated.boundary.every(([x, y]) => y <= 9 - .04 * x - 3.14));
+  assert.equal(boundsOf(updated.boundary).minY, -13);
+  assert.equal(boundsOf(updated.boundary).maxX, 14);
+  assert.ok(host.polygon.every((point) => pointInPolygon(point, updated.boundary)));
+  const measured = { ...before, boundaryType: 'User-drawn boundary' };
+  assert.deepEqual(restorePlot(site, measured), measured);
+});
+
+test('corrected outlines replace saved tile pieces and retain the saved plants and manual edits', () => {
+  const west = footprint(-6, -4, 6.1, 8, 9, { host: true });
+  const east = footprint(-.1, -4, 6.1, 8, 9);
+  const saved = initialPlot({ buildings: [west, east] });
+  const plant = { id: 'my-lavender', kind: 'plant', x: -5, y: 8, width: .32, depth: .32, height: 0, plantId: 'lavender' };
+  const edited = { ...saved.features[1], id: 'my-garage', source: 'Edited mapped footprint', label: 'My garage' };
+  saved.features.push(plant, edited);
+  const complete = footprint(-6, -4, 12, 8, 9, { host: true });
+  const result = restorePlot({ buildings: [complete], outlinesCorrected: true }, saved);
+  assert.equal(result.features.length, 3);
+  assert.equal(result.features[0].id, 'building-0');
+  assert.deepEqual(result.features[0].points, complete.polygon);
+  assert.deepEqual(result.features.slice(1), [plant, edited]);
 });
 
 test('casts a directionally and dimensionally consistent hedge shadow', () => {

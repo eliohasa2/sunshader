@@ -1,14 +1,14 @@
 import {
   addDays, balconyFootprint, clamp, clockText, conditionsFor, dateAt, dateKey, defaultSpace, lightClass,
   lightText, recommendPlants, spaceGeometry, studyDay, sunPosition,
-} from './model.mjs?v=facade';
-import { enrichLocation, searchAddress } from './location.mjs?v=facade';
+} from './model.mjs?v=boundary';
+import { enrichLocation, searchAddress } from './location.mjs?v=boundary';
 import { paintScene, paintSunChart } from './scene.mjs?v=facade';
-import { mountPlot } from './plot.mjs?v=facade';
+import { mountPlot } from './plot.mjs?v=boundary';
 import { mountNeighborhood } from './neighborhood.mjs?v=facade';
 import { facadeDirection, mountBalcony } from './balcony.mjs?v=facade';
 import { hasPlantPortrait, plantPortrait } from './plant-visual.mjs?v=facade';
-import { boundsOf, hasGardenRoom } from './plot-model.mjs?v=facade';
+import { boundsOf, hasGardenRoom } from './plot-model.mjs?v=boundary';
 
 const $ = (id) => document.getElementById(id);
 const select = (query) => [...document.querySelectorAll(query)];

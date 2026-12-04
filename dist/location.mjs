@@ -1,6 +1,6 @@
-import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=facade';
+import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=boundary';
 import { projectFromSite } from './streets.mjs?v=facade';
-import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs';
+import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=boundary';
 
 const geocoder = 'https://photon.komoot.io/api/';
 const overpassEndpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -100,18 +100,23 @@ export function toBuildings(elements, site) {
       const holes = inner.map((hole) => hole.slice(0, -1).map(projected))
         .filter((hole) => hole.length >= 3 && distanceToPolygon(hole[0], polygon) === 0);
       footprints.push({ polygon, holes, height, heightSource: element.tileHeight && heightSource !== 'assumed height' ? 'tile estimate' : heightSource,
-        minHeight: element.minHeight ?? 0, distance, id: element.id, type: element.type });
+        minHeight: element.minHeight ?? 0, distance, id: element.id, type: element.type,
+        clipped: element.clipped === true, outlineOnly: element.outlineOnly === true });
     }
   }
-  footprints.sort((a, b) => a.distance - b.distance);
-  const building = footprints.find(({ id, type, distance }) => id === site.osmId && type[0].toUpperCase() === site.osmType && distance < 45)
-    ?? footprints.find((building) => pointInBuilding([0, 0], building))
-    ?? footprints.find(({ distance }) => distance < 24);
+  // The footprint remains suitable for balcony placement when the 3D tiles mark it as a parent outline.
+  const outlines = footprints.filter(({ outlineOnly, clipped }) => outlineOnly && !clipped);
+  const surface = footprints.filter((item) => item.outlineOnly || !outlines.some((outline) => outline !== item
+    && item.polygon.every((point) => distanceToPolygon(point, outline.polygon) <= .55)));
+  surface.sort((a, b) => a.distance - b.distance || Number(a.clipped) - Number(b.clipped));
+  const building = surface.find(({ id, type, distance }) => id === site.osmId && type[0].toUpperCase() === site.osmType && distance < 45)
+    ?? surface.find((building) => pointInBuilding([0, 0], building))
+    ?? surface.find(({ distance }) => distance < 24);
   if (building) {
     building.host = true;
     building.assignment = building.distance < .01 ? 'At the address pin' : 'Nearest mapped facade';
   }
-  return footprints.slice(0, 120);
+  return surface.slice(0, 120);
 }
 
 async function fetchOverpass(site) {
@@ -120,7 +125,7 @@ async function fetchOverpass(site) {
     try {
       const result = await json(endpoint, { data }, index === 0 ? 9000 : 8000);
       if (!Array.isArray(result.elements) || result.remark) throw new Error('Incomplete Overpass response');
-      return { footprints: toBuildings(result.elements, site), provider: 'OpenStreetMap via Overpass' };
+      return { footprints: toBuildings(result.elements, site), provider: 'OpenStreetMap via Overpass', outlinesCorrected: true };
     } catch (error) {
       if (index === overpassEndpoints.length - 1) throw error;
     }
@@ -129,13 +134,23 @@ async function fetchOverpass(site) {
 }
 
 async function fetchBuildings(site) {
+  let footprints;
   try {
-    const footprints = toBuildings(await fetchVectorFootprints(site), site);
-    if (footprints.length) return { footprints, provider: 'OpenFreeMap' };
-  } catch {
-    // Raw footprints provide coverage if the vector tile service is offline.
+    footprints = toBuildings(await fetchVectorFootprints(site), site);
+  } catch { /* Raw footprints can cover locations outside the tile grid. */ }
+  if (!footprints?.length) return fetchOverpass(site);
+  const host = footprints.find(({ host }) => host);
+  const nearCut = footprints.some(({ clipped, distance }) => clipped && distance < 30);
+  const touchesHost = host && footprints.some((item) => item !== host && item.distance < 30
+    && item.polygon.some((point) => distanceToPolygon(point, host.polygon) < .45)
+    && host.polygon.some((point) => distanceToPolygon(point, item.polygon) < .45));
+  if (nearCut || touchesHost && !host.outlineOnly) {
+    try {
+      const complete = await fetchOverpass(site);
+      if (complete.footprints.some(({ host }) => host)) return complete;
+    } catch { /* Keep complete tile outlines available while raw building data is offline. */ }
   }
-  return fetchOverpass(site);
+  return { footprints, provider: 'OpenFreeMap', outlinesCorrected: Boolean(nearCut || host?.outlineOnly) };
 }
 
 function quantile(values, fraction) {
@@ -196,6 +211,7 @@ export async function enrichLocation(site) {
   const [buildings, weather, streetData] = await Promise.allSettled([fetchBuildings(site), fetchClimate(site), fetchVectorStreets(site)]);
   const result = {
     buildings: buildings.value?.footprints ?? [],
+    outlinesCorrected: buildings.value?.outlinesCorrected ?? false,
     buildingProvider: buildings.value?.provider,
     streets: streetData.value?.streets ?? [],
     streetsUnavailable: streetData.status === 'rejected',
@@ -207,6 +223,6 @@ export async function enrichLocation(site) {
     timezoneSource: weather.value?.timezone ? 'Open-Meteo' : 'fallback',
     elevation: Number.isFinite(weather.value?.elevation) ? weather.value.elevation : null,
   };
-  if (!result.buildingsUnavailable && !result.streetsUnavailable && !result.streetsPartial && result.climate && result.timezoneSource !== 'fallback') locationCache.set(key, result);
+  if (!result.buildingsUnavailable && !result.streetsUnavailable && !result.streetsPartial && !result.buildings.some(({ host, clipped }) => host && clipped) && result.climate && result.timezoneSource !== 'fallback') locationCache.set(key, result);
   return { ...site, ...result };
 }

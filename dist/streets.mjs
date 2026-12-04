@@ -1,4 +1,4 @@
-import { clamp, radians } from './model.mjs?v=facade';
+import { clamp, radians } from './model.mjs?v=boundary';
 
 // OpenMapTiles transport classes. Widths here are schematic display widths in meters.
 export const streetStyles = {

@@ -1,4 +1,5 @@
-import { bearingVector, clamp, dayClock, pointInPolygon, radians, rect, sunPosition } from './model.mjs?v=facade';
+import { bearingVector, clamp, dayClock, distanceToPolygon, distanceToRing, dot, pointInPolygon, radians, rect, sunPosition } from './model.mjs?v=boundary';
+import { streetStyles } from './streets.mjs?v=facade';
 
 export const featureTypes = {
   house: { label: 'House', dimensions: [12, 9, 6], solid: true },
@@ -69,17 +70,87 @@ export function outlineIssue(points) {
   return '';
 }
 
+function clipOutline(outline, distance) {
+  const clipped = [];
+  for (const [index, current] of outline.entries()) {
+    const previous = outline[(index + outline.length - 1) % outline.length];
+    const before = distance(previous), after = distance(current);
+    if ((before > 0) !== (after > 0)) {
+      const t = before / (before - after);
+      const crossing = previous.map((coordinate, axis) => coordinate + (current[axis] - coordinate) * t);
+      if (Math.abs(before) > 1e-7 && Math.abs(after) > 1e-7) clipped.push(crossing);
+    }
+    if (after >= -1e-7) clipped.push(current);
+  }
+  return clipped;
+}
+
+function estimatedBoundary(site, host) {
+  const anchor = host ? centerOf(host.points) : [0, 0];
+  const building = host?.points ?? [anchor];
+  const { minX, minY, maxX, maxY } = boundsOf(host?.points ?? rect(-12, -12, 24, 24));
+  let outline = rect(minX - 10, minY - 10, maxX - minX + 20, maxY - minY + 20);
+  for (const { kind, points, name, labelsOnly, bridge } of site.streets ?? []) {
+    if (labelsOnly || bridge || !streetStyles[kind] || ['path', 'track', 'pedestrian'].includes(kind)
+      || kind === 'service' && !name) continue;
+    const clearance = streetStyles[kind].width / 2 + .75;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      if (Math.min(a[0], b[0]) > maxX + 10 + clearance || Math.max(a[0], b[0]) < minX - 10 - clearance
+          || Math.min(a[1], b[1]) > maxY + 10 + clearance || Math.max(a[1], b[1]) < minY - 10 - clearance) continue;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length < 1) continue;
+      const tangent = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      const normal = [-tangent[1], tangent[0]];
+      const relative = ([x, y]) => [x - a[0], y - a[1]];
+      const along = outline.map((point) => dot(relative(point), tangent));
+      if (Math.max(...along) < 0 || Math.min(...along) > length) continue;
+      const sign = Math.sign(dot(relative(anchor), normal));
+      const distance = (point) => sign * dot(relative(point), normal) - clearance;
+      if (!sign || building.some((point) => distance(point) < 0) || outline.every((point) => distance(point) >= 0)) continue;
+      const clipped = clipOutline(outline, distance);
+      if (!outlineIssue(clipped)) outline = clipped;
+    }
+  }
+  return outline;
+}
+
 export function initialPlot(site) {
   const features = site.buildings.map((building, index) => ({
     id: `building-${index}`, label: building.host ? building.assignment === 'Nearest mapped facade' ? 'Closest mapped building' : 'Address building' : `Nearby building ${index + 1}`,
     kind: 'house', height: building.height, minHeight: building.minHeight, points: building.polygon,
-    holes: building.holes, source: 'Mapped footprint', host: Boolean(building.host),
+    holes: building.holes, incomplete: building.clipped === true, source: 'Mapped footprint', host: Boolean(building.host),
   }));
   const host = features.find(({ host }) => host);
-  const extents = host ? boundsOf(host.points) : { minX: -12, minY: -12, maxX: 12, maxY: 12 };
-  const { minX, minY, maxX, maxY } = extents;
-  const boundary = rect(minX - 10, minY - 10, maxX - minX + 20, maxY - minY + 20);
-  return { boundary, boundaryType: 'Estimated study outline', features };
+  return { boundary: estimatedBoundary(site, host), boundaryType: 'Estimated study outline', features };
+}
+
+export function restorePlot(site, saved) {
+  const fresh = initialPlot(site);
+  if (!saved) return fresh;
+  const repairs = new Map(), keepers = new Map();
+  if (site.outlinesCorrected) {
+    // Match repairs by geometry so existing feature IDs, deletions and edits stay intact.
+    for (const old of saved.features) {
+      if (old.source !== 'Mapped footprint' || !old.points) continue;
+      const area = areaOf(old.points);
+      const matched = fresh.features.find((item) => area > areaOf(item.points) * .12
+        && old.points.every((point) => distanceToPolygon(point, item.points) < .8));
+      if (!matched) continue;
+      repairs.set(old.id, matched);
+      if (!keepers.has(matched) || old.host) keepers.set(matched, old.id);
+    }
+  }
+  const features = saved.features.flatMap((item) => {
+    const repair = repairs.get(item.id);
+    if (!repair) return [item];
+    if (keepers.get(repair) !== item.id) return [];
+    return [{ ...repair, id: item.id }];
+  });
+  const host = features.find(({ host }) => host);
+  const boundary = saved.boundaryType.startsWith('Estimated') && site.streets?.length && !site.streetsPartial
+    ? estimatedBoundary(site, host) : saved.boundary;
+  return { ...saved, boundary, features };
 }
 
 function insideSolid(point, obstacle) {
@@ -197,13 +268,10 @@ export function isPlantablePoint(plot, x, y) {
 
 export function hasGardenRoom(plot, x, y, spread, excludeId) {
   if (!isPlantablePoint(plot, x, y)) return false;
-  const radius = spread / 2;
-  if (radius > .15) {
-    for (let i = 0; i < 8; i++) {
-      const angle = i * Math.PI / 4;
-      if (!isPlantablePoint(plot, x + Math.cos(angle) * radius, y + Math.sin(angle) * radius)) return false;
-    }
-  }
+  const point = [x, y], radius = spread / 2;
+  if (distanceToRing(point, plot.boundary) < radius) return false;
+  if (plot.solids.some(({ minHeight = 0, points, holes }) => minHeight <= .12
+    && [points, ...holes].some((ring) => distanceToRing(point, ring) < radius))) return false;
   return !plot.features.some((item) => item.id !== excludeId && featureTypes[item.kind].crown
     && Math.hypot(item.x - x, item.y - y) < radius + Math.min(item.width, item.depth) / 2);
 }

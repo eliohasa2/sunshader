@@ -1,7 +1,7 @@
-import { clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=facade';
-import { areaOf, boundsOf, calculateExposure, centerOf, featureTypes, geometryOf, initialPlot,
-  hasGardenRoom, outlineIssue, preparePlot, sampleInterval, zoneCells } from './plot-model.mjs?v=facade';
-import { paintPlot } from './plot-view.mjs?v=facade';
+import { clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=boundary';
+import { areaOf, boundsOf, calculateExposure, centerOf, featureTypes, geometryOf, restorePlot,
+  hasGardenRoom, outlineIssue, preparePlot, sampleInterval, zoneCells } from './plot-model.mjs?v=boundary';
+import { paintPlot, plantAtScreen } from './plot-view.mjs?v=boundary';
 import { siteStreets } from './streets.mjs?v=facade';
 import { bindPlantDrag } from './plant-visual.mjs?v=garden-release';
 
@@ -50,9 +50,9 @@ function loadPlot(site) {
     const source = JSON.parse(localStorage.getItem(locationKey(site)));
     if (source && Array.isArray(source.boundary) && !outlineIssue(source.boundary)
       && typeof source.boundaryType === 'string' && Array.isArray(source.features) && source.features.length <= 280
-      && source.features.every(validFeature)) return source;
+      && source.features.every(validFeature)) return restorePlot(site, source);
   } catch { /* The mapped plan is available when browser storage is disabled. */ }
-  return initialPlot(site);
+  return restorePlot(site);
 }
 
 export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBuildings }) {
@@ -155,8 +155,8 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
       const line = el('p'); line.append(el('span', label), el('strong', value)); return line;
     }));
     $('plot-view-title').textContent = { plan: 'Scaled site plan', sun: 'Daily sun exposure', '3d': '3D shadow study' }[state.mode];
-    $('plot-resolution').textContent = state.mode === 'plan' ? 'Grid in meters'
-      : state.mode === '3d' ? 'Drag to rotate. Time controls below.'
+    $('plot-resolution').textContent = state.mode === 'plan' ? 'Grid in meters. Drag plants to move them.'
+      : state.mode === '3d' ? 'Drag plants to move them. Drag the ground to rotate.'
       : exposure ? `${number.format(exposure.step)} m grid · ${sampleInterval}-minute intervals`
       : exposureError ? 'Could not calculate direct sun' : 'Calculating direct sun…';
     const reading = state.inspection && nearestCell(state.inspection);
@@ -202,7 +202,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     if (typeof Worker === 'function') {
       worker?.terminate();
       try {
-        worker = new Worker(new URL('./plot-worker.mjs?v=facade', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./plot-worker.mjs?v=boundary', import.meta.url), { type: 'module' });
         worker.onmessage = ({ data }) => {
           if (data.error) fallback();
           else scheduleResult(data.result, data.id);
@@ -503,7 +503,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     if (!prepared) return [];
     return prepared.solids.map((item) => ({ id: item.id, label: item.label, polygon: item.points,
       holes: item.holes, height: item.height, minHeight: item.minHeight, host: item.host,
-      canHaveBalcony: item.kind === 'house' || item.kind === 'garage' }));
+      canHaveBalcony: !item.incomplete && (item.kind === 'house' || item.kind === 'garage') }));
   }
   function placeGardenPlant(plant, x, y) {
     const spread = plant.spread ?? plant.pot;
@@ -532,19 +532,25 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     return { ...item, x: rounded(item.x + dx), y: rounded(item.y + dy) };
   }
   function move(item, preview) {
-    if (item.plantId && !hasGardenRoom(prepared, preview.x, preview.y, Math.min(item.width, item.depth), item.id)) {
-      status('Move the plant to open ground inside the boundary.');
+    if (featureTypes[item.kind].crown && !hasGardenRoom(prepared, preview.x, preview.y, Math.max(item.width, item.depth), item.id)) {
+      status('Move the plant to open ground with enough room inside the boundary.');
       queuePaint();
-      return;
+      return false;
     }
     Object.assign(item, preview);
     if (item.source === 'Mapped footprint') item.source = 'Edited mapped footprint';
     state.selected = item.id;
     changed(`Moved ${item.label}.`);
     focusFeature(item.id);
+    return true;
   }
   function hit(pixel) {
-    if (!painterView || state.mode === '3d') return;
+    if (!painterView) return;
+    const visiblePlant = plantAtScreen(painterView, prepared.features, pixel);
+    if (state.mode === '3d') {
+      if (visiblePlant) selectItem(visiblePlant.id);
+      return;
+    }
     const at = painterView.unproject(...pixel).map(rounded);
     const operation = state.operation;
     if (operation?.points) {
@@ -555,13 +561,14 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     if (operation?.kind === 'move') {
       const { item } = operation;
       const [x, y] = centerOf(geometryOf(item));
-      state.operation = null;
-      syncOperation();
-      mode(operation.previousMode, operation.previousMode === '3d');
-      move(item, translated(item, at[0] - x, at[1] - y));
+      if (move(item, translated(item, at[0] - x, at[1] - y))) {
+        state.operation = null;
+        syncOperation();
+        mode(operation.previousMode);
+      }
       return;
     }
-    const target = featureAt(at);
+    const target = visiblePlant ?? featureAt(at);
     if (target) { selectItem(target.id); return; }
     state.selected = null;
     state.inspection = pointInPolygon(at, prepared.boundary) ? at : null;
@@ -574,22 +581,31 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || pointer) return;
     let target;
-    if (painterView && state.mode !== '3d' && !state.operation) {
-      const hit = featureAt(painterView.unproject(...canvasPoint(event)));
+    const pixel = canvasPoint(event);
+    if (painterView && !state.operation) {
+      const plant = plantAtScreen(painterView, prepared.features, pixel);
+      const hit = plant ?? (state.mode !== '3d' ? featureAt(painterView.unproject(...pixel)) : null);
       if (hit && (hit.source !== 'Mapped footprint' || hit.id === state.selected)) target = plot.features.find(({ id }) => id === hit.id);
     }
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, pan: [...state.pan], angle: state.angle,
-      scale: painterView?.scale, target, preview: null, moved: false };
+      view: painterView, origin: painterView?.unproject(...pixel), target, preview: null, moved: false };
     canvas.setPointerCapture(event.pointerId);
   });
+  function dragPosition(drag, event) {
+    const [x, y] = drag.view.unproject(...canvasPoint(event));
+    return translated(drag.target, x - drag.origin[0], y - drag.origin[1]);
+  }
   canvas.addEventListener('pointermove', (event) => {
+    if (!pointer && painterView && !state.operation && event.pointerType === 'mouse') {
+      map.classList.toggle('plant-hover', Boolean(plantAtScreen(painterView, prepared.features, canvasPoint(event))));
+    }
     if (pointer?.id !== event.pointerId || state.operation) return;
     const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y;
     if (!pointer.moved && Math.hypot(dx, dy) < 5) return;
     pointer.moved = true;
     map.classList.add('dragging');
-    if (pointer.target && pointer.scale) {
-      pointer.preview = translated(pointer.target, dx / pointer.scale, dy / pointer.scale);
+    if (pointer.target && pointer.view) {
+      pointer.preview = dragPosition(pointer, event);
       state.selected = pointer.target.id;
       state.inspection = null;
     } else if (state.mode === '3d') state.angle = pointer.angle + dx / 180;
@@ -598,15 +614,17 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
   });
   function endPointer(event) {
     if (pointer?.id !== event.pointerId) return;
-    const { moved, target, preview } = pointer;
+    const drag = pointer;
     pointer = null;
     map.classList.remove('dragging');
-    if (event.type === 'pointercancel') { queuePaint(); return; }
-    if (target && preview) move(target, preview);
-    else if (!moved) hit(canvasPoint(event));
+    if (event.type !== 'pointerup') { queuePaint(); return; }
+    if (drag.target && drag.preview) move(drag.target, dragPosition(drag, event));
+    else if (!drag.moved) hit(canvasPoint(event));
   }
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('lostpointercapture', endPointer);
+  canvas.addEventListener('pointerleave', () => map.classList.remove('plant-hover'));
 
   $('plot-time').addEventListener('input', (event) => {
     if (!state.operation && state.mode !== '3d') mode('3d', true);
@@ -629,6 +647,8 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     },
     update(next) {
       if (!loaded || study.site !== next.site) {
+        pointer = null;
+        map.classList.remove('dragging');
         plot = loadPlot(next.site);
         prepared = preparePlot(plot);
         loaded = true;
@@ -640,7 +660,8 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
         currentKey = null;
         fit();
         syncOperation();
-        status(`${plot.boundaryType}. Edit it using your measurements. Building data is based on available mapped footprints.`);
+        status(plot.boundaryType.startsWith('Estimated')
+          ? 'Estimated study outline. Use Edit boundary to enter your property measurements.' : `${plot.boundaryType}.`);
       }
       study = next;
       const key = dateKey(next.date).slice(5);

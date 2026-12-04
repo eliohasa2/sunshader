@@ -1,6 +1,6 @@
 import { PbfReader } from './vendor/pbf.mjs';
 import { VectorTile } from './vendor/vector-tile.mjs';
-import { clamp, radians } from './model.mjs?v=facade';
+import { clamp, radians } from './model.mjs?v=boundary';
 import { closestOnLine, projectFromSite, streetStyles } from './streets.mjs?v=facade';
 
 let manifest;
@@ -17,13 +17,28 @@ function tileCoordinate(lat, lon, zoom) {
   return [size * (lon + 180) / 360, size * (1 - Math.asinh(Math.tan(north)) / Math.PI) / 2];
 }
 
+function crossesTileCut(ring, x, y, z, extent) {
+  // OpenMapTiles clips the building layer with a four-pixel buffer on a 256px tile.
+  const buffer = extent * 4 / 256;
+  const limits = [-buffer, 0, extent, extent + buffer];
+  const positions = ring.map(([lon, lat]) => {
+    const [tx, ty] = tileCoordinate(lat, lon, z);
+    return [(tx - x) * extent, (ty - y) * extent];
+  });
+  return positions.slice(1).some((end, index) => {
+    const start = positions[index];
+    return limits.some((limit) => start.some((value, axis) => Math.abs(value - limit) < 1.1
+      && Math.abs(end[axis] - limit) < 1.1 && Math.abs(start[1 - axis] - end[1 - axis]) >= 2));
+  });
+}
+
 export function decodeBuildingTile(buffer, x, y, z) {
   const layer = new VectorTile(new PbfReader(new Uint8Array(buffer))).layers.building;
   if (!layer) return [];
   const results = [];
   for (let i = 0; i < layer.length; i++) {
     const feature = layer.feature(i);
-    if (feature.type !== 3 || feature.properties.hide_3d === true) continue;
+    if (feature.type !== 3) continue;
     const { geometry } = feature.toGeoJSON(x, y, z);
     const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
     const height = Number(feature.properties.render_height);
@@ -34,6 +49,8 @@ export function decodeBuildingTile(buffer, x, y, z) {
         id: feature.id ? `${feature.id}/${index}` : undefined, type: 'way', geometry, holes,
         tags: { building: 'yes', height: height >= 1 ? height : undefined },
         tileHeight: true, minHeight: minHeight > 0 && minHeight < height ? minHeight : 0,
+        clipped: crossesTileCut(polygon[0], x, y, z, layer.extent),
+        outlineOnly: Boolean(feature.properties.hide_3d),
       });
     }
   }
@@ -93,7 +110,7 @@ async function vectorTiles(site, radius, decode, allowPartial = false) {
 
 export async function fetchVectorFootprints(site) {
   const { results } = await vectorTiles(site, 125, decodeBuildingTile);
-  // Buffered tiles can include copies of the same building. Keep the largest version of a shared feature ID.
+  // Prefer a complete outline when buffered tiles repeat the same feature ID.
   const unique = new Map();
   const area = ({ geometry }) => Math.abs(geometry.reduce((sum, point, index) => {
     const next = geometry[(index + 1) % geometry.length], origin = geometry[0];
@@ -101,7 +118,9 @@ export async function fetchVectorFootprints(site) {
   }, 0));
   for (const building of results) {
     const key = building.id ?? building.geometry.map(({ lat, lon }) => `${lat.toFixed(7)},${lon.toFixed(7)}`).join('/');
-    if (!unique.has(key) || area(building) > area(unique.get(key))) unique.set(key, building);
+    const previous = unique.get(key);
+    if (!previous || previous.clipped && !building.clipped
+        || previous.clipped === building.clipped && area(building) > area(previous)) unique.set(key, building);
   }
   return [...unique.values()];
 }

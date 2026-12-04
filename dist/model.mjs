@@ -99,9 +99,16 @@ function closestPoint(point, a, b) {
   const segment = delta(b, a);
   return shift(a, segment, clamp(dot(delta(point, a), segment) / (dot(segment, segment) || 1), 0, 1));
 }
+export function distanceToRing(point, vertices) {
+  let nearest = Infinity;
+  for (const [index, vertex] of vertices.entries()) {
+    const next = vertices[(index + 1) % vertices.length];
+    nearest = Math.min(nearest, Math.hypot(...delta(point, closestPoint(point, vertex, next))));
+  }
+  return nearest;
+}
 export function distanceToPolygon(point, vertices) {
-  if (pointInPolygon(point, vertices)) return 0;
-  return Math.min(...vertices.map((vertex, i) => Math.hypot(...delta(point, closestPoint(point, vertex, vertices[(i + 1) % vertices.length])))));
+  return pointInPolygon(point, vertices) ? 0 : distanceToRing(point, vertices);
 }
 
 function intersections(point, vector, vertices) {

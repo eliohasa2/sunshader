@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./plot.css?v=facade">
+  <link rel="stylesheet" href="./plot.css?v=boundary">
   <link rel="stylesheet" href="./streets.css?v=garden-release">
   <link rel="stylesheet" href="./balcony.css?v=facade">
-  <script type="module" src="./app.mjs?v=facade"></script>
+  <script type="module" src="./app.mjs?v=boundary"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -137,7 +137,7 @@
     </section>
       <section id="balcony" class="balcony-heading" aria-labelledby="balcony-heading">
         <div class="balcony-title-line"><div><h2 id="balcony-heading">Place your balcony</h2><p>Use the building selector to highlight your building, then drag the balcony to its wall.</p></div></div>
-        <p id="balcony-unmapped" class="locator-empty" hidden>No building footprint is available. Add a house outline in the property plan, then select it here.</p>
+        <p id="balcony-unmapped" class="locator-empty" hidden>A complete building outline is unavailable. You can draw the building in the property plan and select it here.</p>
         <div class="facade-editor" id="facade-editor">
           <div class="facade-stage">
             <div class="facade-stage-title"><h3>Building footprint</h3><span>North up</span></div>
@@ -237,7 +237,7 @@
     <p>Mapped streets are from OpenStreetMap. The site draws road centerlines with schematic widths.</p>
     <p>The map is an exterior model. SunShader uses estimated vector heights or mapped heights and building levels where available. Overpass buildings without a height or level count are modeled at 9 m. Balcony direction comes from the building side you choose. Enter the floor and adjust the dimensions for a closer sunlight estimate.</p>
     <p>Sun hours assume clear skies. The property plan includes the trees and obstructions that you draw, using their dimensions and modeled heights. Crowns and greenhouse roofs are treated as opaque. Terrain, railings, unmapped buildings and leaf cover across the seasons can change the light. Plant suggestions use modeled sun and seasonal temperatures. Check the plant label for cultivar and container needs.</p>
-    <p>The current address stays in this tab’s memory. Property edits and balcony positions are saved in this browser by location. The property boundary starts as a study outline until you enter measured corners. Plant suggestions use local historical temperatures, the study date, modeled light and planting space. See growing guidance from <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/planting-the-vegetable-garden" target="_blank" rel="noreferrer">UMN Extension</a>, <a href="https://www.rhs.org.uk/advice/grow-your-own/containers/june-edible-container-idea" target="_blank" rel="noreferrer">RHS</a> and <a href="https://ucanr.edu/program/uc-small-farms-network/article/lemongrass" target="_blank" rel="noreferrer">UC Agriculture and Natural Resources</a>.</p>
+    <p>The current address stays in this tab’s memory. Property edits and balcony positions are saved in this browser by location. The study outline uses nearby roads as a guide. Enter measured corners to use your own property boundary. Plant suggestions use local historical temperatures, the study date, modeled light and planting space. See growing guidance from <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/planting-the-vegetable-garden" target="_blank" rel="noreferrer">UMN Extension</a>, <a href="https://www.rhs.org.uk/advice/grow-your-own/containers/june-edible-container-idea" target="_blank" rel="noreferrer">RHS</a> and <a href="https://ucanr.edu/program/uc-small-farms-network/article/lemongrass" target="_blank" rel="noreferrer">UC Agriculture and Natural Resources</a>.</p>
   </dialog>
 </body>
 </html>

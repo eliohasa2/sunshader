@@ -1,5 +1,5 @@
-import { balconyFootprint, buildingFacades, directions, nearestFacade, pointInPolygon } from './model.mjs?v=facade';
-import { boundsOf } from './plot-model.mjs?v=facade';
+import { balconyFootprint, buildingFacades, directions, nearestFacade, pointInPolygon } from './model.mjs?v=boundary';
+import { boundsOf } from './plot-model.mjs?v=boundary';
 import { drawStreetLines } from './street-view.mjs?v=facade';
 import { siteStreets } from './streets.mjs?v=facade';
 

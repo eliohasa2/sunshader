@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { conditionsFor, dateAt, plantCatalog, plantCategories, recommendPlants, rect } from '../dist/model.mjs';
+import { plantAtScreen } from '../dist/plot-view.mjs';
 import { hasGardenRoom, preparePlot } from '../dist/plot-model.mjs';
 import { readFile } from 'node:fs/promises';
 
@@ -58,6 +59,17 @@ test('plant placement checks the full canopy and ignores a tree being moved', ()
   assert.equal(hasGardenRoom(plot, 3.5, 6, 2), false);
   assert.equal(hasGardenRoom(plot, 14.5, 6, 2), false);
   assert.equal(hasGardenRoom(plot, 9, 6, 2), true);
+});
+
+test('plant hit targets follow the visible marker at different sizes and heights', () => {
+  const flower = { id: 'flower', kind: 'plant', x: 2, y: 4, width: .15, depth: .15, height: 0, plantId: 'calendula' };
+  const tree = { id: 'tree', kind: 'tree', x: 10, y: 10, width: 3, depth: 3, height: 8, plantId: 'birch' };
+  const top = { top: true, scale: 4, project: (x, y) => [x * 4, y * 4] };
+  const isometric = { top: false, scale: 4, project: (x, y, z) => [x * 4, y * 2.6 - z * 3] };
+  assert.equal(plantAtScreen(top, [flower], [18, 19]), flower);
+  assert.equal(plantAtScreen(top, [flower], [29, 19]), undefined);
+  assert.equal(plantAtScreen(isometric, [flower, tree], [40, 13]), tree);
+  assert.equal(plantAtScreen(isometric, [flower, tree], [19, 10]), flower);
 });
 
 test('all garden categories have viable entries and tree options use canopy spread and height', () => {

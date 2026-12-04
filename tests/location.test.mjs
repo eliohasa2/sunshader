@@ -199,16 +199,19 @@ test('geometric building matching prefers the footprint containing the address p
   assert.ok(toBuildings([osmBuilding(site, 504, 31, 31, 9, 9)], site).every(({ host }) => !host));
 });
 
-test('vector tiles preserve elevated building volumes and skip hidden outlines', () => {
+test('vector tiles identify cuts and retain exterior outlines for balcony placement', () => {
   const feature = (id, properties, geometry) => ({ id, type: 3, properties, geometry });
   const encoded = vectorTile({ building: [
     feature(5521, { render_height: 23, render_min_height: 8, hide_3d: false }, tilePolygon([1901, 1702], 26, 37)),
     feature(5522, { render_height: 10, render_min_height: 10, hide_3d: false }, tilePolygon([1927, 1702], 24, 37)),
     feature(5523, { render_height: 33, render_min_height: 0, hide_3d: true }, tilePolygon([1882, 1702], 70, 37)),
+    feature(5524, { render_height: 12 }, tilePolygon([4130, 1702], 30, 37)),
+    feature(5525, { render_height: 12 }, tilePolygon([-64, 1702], 30, 37)),
   ] });
   const footprints = decodeBuildingTile(encoded, 9013, 4811, 14);
-  assert.deepEqual(footprints.map(({ id, tags, minHeight }) => [id, tags.height, minHeight]), [
-    ['5521/0', 23, 8], ['5522/0', 10, 0],
+  assert.deepEqual(footprints.map(({ id, tags, minHeight, outlineOnly, clipped }) => [id, tags.height, minHeight, outlineOnly, clipped]), [
+    ['5521/0', 23, 8, false, false], ['5522/0', 10, 0, false, false], ['5523/0', 33, 0, true, false],
+    ['5524/0', 12, 0, false, true], ['5525/0', 12, 0, false, true],
   ]);
   assert.deepEqual(footprints[0].geometry[0], footprints[0].geometry.at(-1));
   assert.deepEqual(decodeBuildingTile(new Uint8Array(), 9013, 4811, 14), []);
@@ -369,6 +372,29 @@ test('enrichment uses shared tiles for live buildings and named streets and cach
   const count = requests.length;
   assert.deepEqual(await enrichLocation(site), result);
   assert.equal(requests.length, count);
+});
+
+test('a tile cut near the address is replaced by the full OpenStreetMap building', async (t) => {
+  const site = { lat: 58.61, lon: 9890 / 2 ** 14 * 360 - 180 + .00025, osmType: 'W', osmId: 4311 };
+  const { x, y, px, py } = tileCenter(site);
+  const clipped = { id: 4311, type: 3, properties: { render_height: 9 }, geometry: tilePolygon([-64, py - 22], px + 85, 44) };
+  const near = vectorTile({ building: [clipped] });
+  const intact = osmBuilding(site, 4311, -25, -7, 42, 15, { height: '9' });
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    if (url.host === 'archive-api.open-meteo.com') return json({ timezone: 'Europe/Stockholm', daily: historicalDaily() });
+    if (url.pathname === '/planet') return json({ maxzoom: 14, tiles: ['https://tiles.openfreemap.org/planet/fixture/{z}/{x}/{y}.pbf'] });
+    if (url.host !== 'tiles.openfreemap.org') return json({ elements: [intact] });
+    return new Response(url.pathname.endsWith(`/14/${x}/${y}.pbf`) ? near : new Uint8Array());
+  });
+  const result = await enrichLocation(site);
+  assert.equal(result.buildingProvider, 'OpenStreetMap via Overpass');
+  assert.equal(result.outlinesCorrected, true);
+  assert.equal(result.buildings.length, 1);
+  assert.equal(result.buildings[0].host, true);
+  assert.equal(result.buildings[0].clipped, false);
+  assert.ok(Math.min(...result.buildings[0].polygon.map(([east]) => east)) < -24.9);
+  assert.ok(Math.max(...result.buildings[0].polygon.map(([east]) => east)) > 16.9);
 });
 
 test('same-coordinate address candidates keep their own exact OpenStreetMap building IDs', async (t) => {
