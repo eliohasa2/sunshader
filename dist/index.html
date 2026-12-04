@@ -10,7 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.mjs"></script>
+  <link rel="stylesheet" href="./plot.css?v=property">
+  <script type="module" src="./app.mjs?v=property"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -35,7 +36,8 @@
     <div class="shell header-inner">
       <a class="wordmark" href="#study" aria-label="SunShader home"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>SunShader</a>
       <nav aria-label="Main navigation">
-        <a class="nav-link current" href="#study"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>Sun study</a>
+        <a class="nav-link current" href="#property"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>Property plan</a>
+        <a class="nav-link" href="#balcony"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>Balcony study</a>
         <a class="nav-link" href="#plants"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg>Plant planner</a>
       </nav>
       <button class="help" id="about" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>About the data</span></button>
@@ -45,7 +47,7 @@
     <section class="intro" aria-labelledby="page-title">
       <div>
         <h1 id="page-title">Find your light.</h1>
-        <p>Explore your home’s sunlight and grow a garden that fits.</p>
+        <p>Map your property, follow the sun, and plan what to grow.</p>
       </div>
       <div class="search-area">
         <form id="address-form" class="search-form" role="search">
@@ -59,9 +61,55 @@
     </section>
     <section aria-labelledby="site-title">
       <div class="study-heading">
-        <div class="site-id"><span class="location-mark"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></span><div><h2 id="site-title">Stockholm balcony</h2><p id="site-subtitle">Stockholm, Sweden <span class="demo-tag">Sample site</span></p></div></div>
+        <div class="site-id"><span class="location-mark"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></span><div><h2 id="site-title">Stockholm reference site</h2><p id="site-subtitle">Stockholm, Sweden <span class="demo-tag">Sample site</span></p></div></div>
         <div class="site-actions"><button id="demo" class="plain" type="button" hidden>Try sample site</button><button id="edit" class="outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg> Edit my space</button></div>
       </div>
+      <section id="property" class="property" aria-labelledby="property-title">
+        <div class="property-bar">
+          <div class="property-title"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><h2 id="property-title">Property plan</h2></div>
+          <div class="property-views" role="group" aria-label="Property view">
+            <button type="button" data-plot-view="plan" aria-pressed="false">2D plan</button>
+            <button type="button" data-plot-view="sun" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>Sun hours</button>
+            <button type="button" data-plot-view="3d" aria-pressed="false">3D shadows</button>
+          </div>
+          <div class="property-actions">
+            <button class="outline" type="button" id="plot-boundary">Edit boundary</button>
+            <button class="primary" type="button" id="plot-add"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add feature</button>
+          </div>
+        </div>
+        <div class="property-body">
+          <div class="property-visual">
+            <div class="plot-map" id="plot-map" data-mode="sun">
+              <canvas id="plot-canvas" tabindex="0" aria-label="Interactive sunlight plan" aria-describedby="plot-map-help" role="img"></canvas>
+              <div class="plot-overlay"><strong id="plot-view-title">Daily sun exposure</strong><span id="plot-resolution">Calculating direct sun…</span></div>
+              <div class="plot-max-controls" aria-label="Property map controls">
+                <button class="icon-btn" type="button" id="plot-zoom-in" aria-label="Zoom in on plot" title="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+                <button class="icon-btn" type="button" id="plot-zoom-out" aria-label="Zoom out on plot" title="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+                <button class="icon-btn" type="button" id="plot-rotate" aria-label="Rotate 3D view" title="Rotate view" hidden><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg></button>
+                <button class="icon-btn" type="button" id="plot-reset-view" aria-label="Fit property in view" title="Fit property"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
+              </div>
+              <div class="plot-orientation" aria-label="North direction"><span>N</span><strong aria-hidden="true">↑</strong></div>
+              <span class="plot-scale" id="plot-scale">5 m</span>
+              <div class="plot-mode-bar" id="plot-mode-bar" hidden><span id="plot-mode-instruction"></span><button class="outline" id="plot-finish" type="button" hidden>Finish outline</button><button class="outline" id="plot-undo" type="button" hidden>Undo corner</button><button class="outline" id="plot-cancel" type="button">Cancel</button></div>
+              <p class="sr-only" id="plot-map-help">Use the feature list to select and edit objects. When the map is focused, use the arrows to pan, plus and minus to zoom, and Home to fit the plot.</p>
+            </div>
+            <div class="plot-legend" id="plot-legend" aria-label="Sun hours color legend">
+              <span>Direct sun</span><div class="plot-swatches"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><div><span>0 h</span><span>4 h</span><span>8 h</span><span>12+ h</span></div></div><span id="plot-selected-reading">Select any spot to read its exposure.</span>
+            </div>
+            <div class="plot-timeline">
+              <div class="plot-date-control"><label for="plot-day">Study day <output id="plot-date-label" for="plot-day">21 Jun</output></label><input id="plot-day" type="range" min="0" max="365" step="1" value="171"><div class="plot-presets" role="group" aria-label="Seasonal dates"><button type="button" data-plot-date="03-20">Mar equinox</button><button type="button" data-plot-date="05-01">1 May</button><button type="button" data-plot-date="06-21">Jun solstice</button><button type="button" data-plot-date="09-22">Sep equinox</button><button type="button" data-plot-date="12-21">Dec solstice</button></div></div>
+              <div class="plot-time-control"><label for="plot-time">Shadow time <output id="plot-time-label" for="plot-time">14:00</output></label><div><button class="play" type="button" id="plot-play" aria-label="Play property shadows"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><input id="plot-time" type="range" min="0" max="1435" step="5" value="840"></div><p id="plot-daylight"></p></div>
+            </div>
+          </div>
+          <aside class="plot-inspector" aria-labelledby="plot-inspector-title">
+            <div class="plot-inspector-head"><p id="plot-source">Reference layout · approximate measurements</p><h3 id="plot-inspector-title">Plot details</h3><div class="plot-summary" id="plot-summary"></div></div>
+            <div class="plot-roster"><div class="plot-roster-head"><h4>Features</h4><span id="plot-count"></span></div><div class="plot-feature-list" id="plot-feature-list" aria-label="Property features"></div></div>
+            <div class="plot-feature-detail" id="plot-feature-detail"></div>
+          </aside>
+        </div>
+        <p class="plot-message" id="plot-message" role="status">The sample follows the supplied layout. Dimensions, heights and north alignment are approximate.</p>
+      </section>
+      <div class="balcony-heading" id="balcony"><h2>Balcony sun study</h2><p>Estimate direct light where you keep your pots.</p></div>
       <div class="workspace">
         <section class="model-panel" aria-labelledby="model-title">
           <div class="map" id="map">
@@ -116,6 +164,34 @@
     </section>
     <footer><span>SunShader</span><div>Map tiles from <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> and <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>. Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Weather data from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.</div></footer>
   </main>
+  <dialog id="plot-feature-dialog" aria-labelledby="plot-feature-title">
+    <form id="plot-feature-form">
+      <div class="dialog-heading"><h2 id="plot-feature-title">Add feature</h2><button class="icon-btn" data-close type="button" aria-label="Close feature editor"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <div class="field-grid plot-fields">
+        <label>Feature type<select id="plot-feature-type"></select></label>
+        <label>Name<input id="plot-feature-name" required maxlength="60"></label>
+        <label data-plot-shape="rect">Center east (m)<input id="plot-x" type="number" min="-500" max="500" step="any" required></label>
+        <label data-plot-shape="rect">Center south (m)<input id="plot-y" type="number" min="-500" max="500" step="any" required></label>
+        <label data-plot-shape="rect">Width or length (m)<input id="plot-width" type="number" min=".2" max="500" step="any" required></label>
+        <label data-plot-shape="rect">Depth (m)<input id="plot-depth" type="number" min=".2" max="500" step="any" required></label>
+        <label>Height (m)<input id="plot-height" type="number" min="0" max="900" step="any" required></label>
+        <label data-plot-shape="rect">Rotation (° clockwise)<input id="plot-angle" type="number" min="-360" max="360" step="any" required></label>
+        <label class="plot-vertices" data-plot-shape="polygon" hidden>Outline coordinates (east, south in m)<textarea id="plot-feature-points" rows="6" spellcheck="false"></textarea></label>
+      </div>
+      <p class="plot-form-hint" id="plot-feature-hint"></p>
+      <p class="plot-form-error" id="plot-feature-error" role="alert"></p>
+      <div class="plot-form-actions"><button class="primary" type="submit">Save feature</button><button class="outline" id="plot-feature-draw" type="button">Draw outline on map</button></div>
+    </form>
+  </dialog>
+  <dialog id="plot-boundary-dialog" aria-labelledby="plot-boundary-title">
+    <form id="plot-boundary-form">
+      <div class="dialog-heading"><h2 id="plot-boundary-title">Edit plot boundary</h2><button class="icon-btn" data-close type="button" aria-label="Close boundary editor"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <p>Enter corners in perimeter order, one point per line. Coordinates are meters east and south of the plan origin.</p>
+      <label class="plot-vertices">Boundary coordinates<textarea id="plot-boundary-points" rows="7" required spellcheck="false"></textarea></label>
+      <p class="plot-form-error" id="plot-boundary-error" role="alert"></p>
+      <div class="plot-form-actions"><button class="primary" type="submit">Save boundary</button><button class="outline" id="plot-boundary-draw" type="button">Draw on map</button></div>
+    </form>
+  </dialog>
   <dialog id="space-dialog" aria-labelledby="space-title">
     <form method="dialog" id="space-form">
       <div class="dialog-heading"><h2 id="space-title">Edit my space</h2><button class="icon-btn" data-close type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
@@ -135,8 +211,8 @@
     <div class="dialog-heading"><h2 id="about-title">About the data</h2><button class="icon-btn" data-close type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p>Address searches go to <a href="https://github.com/komoot/photon" target="_blank" rel="noreferrer">Photon</a>. Nearby building footprints come from <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>, with <a href="https://wiki.openstreetmap.org/wiki/Overpass_API" target="_blank" rel="noreferrer">Overpass</a> as a fallback. The selected coordinates are sent to <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo</a> for timezone and recent temperature history. Enter coordinates directly to skip address search.</p>
     <p>The map is an exterior model. SunShader uses estimated vector heights or mapped heights and building levels where available. Overpass buildings without a height or level count are modeled at 9 m. Your space starts with estimated settings. Edit its dimensions and direction to refine the study.</p>
-    <p>Sun hours assume clear skies. Trees, terrain, railings, overhangs other than the selected cover, and unmapped buildings can change the light. Plant suggestions use modeled sun and seasonal temperatures. Check the plant label for cultivar and container needs.</p>
-    <p>SunShader keeps the current address and planting plan in this tab’s memory. Suggestions draw on <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/growing-herbs" target="_blank" rel="noreferrer">University of Minnesota Extension’s herb guidance</a>.</p>
+    <p>Sun hours assume clear skies. The property plan includes the trees and obstructions that you draw, using their dimensions and modeled heights. Crowns and greenhouse roofs are treated as opaque. Terrain, railings, unmapped buildings and leaf cover across the seasons can change the light. Plant suggestions use modeled sun and seasonal temperatures. Check the plant label for cultivar and container needs.</p>
+    <p>The current address stays in this tab’s memory. Property edits and markers are saved in this browser by location. The property boundary starts as a study outline until you enter measured corners. Suggestions draw on <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/growing-herbs" target="_blank" rel="noreferrer">University of Minnesota Extension’s herb guidance</a>.</p>
   </dialog>
 </body>
 </html>

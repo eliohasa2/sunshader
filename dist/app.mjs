@@ -4,6 +4,7 @@ import {
 } from './model.mjs';
 import { enrichLocation, searchAddress } from './location.mjs';
 import { paintScene, paintSunChart } from './scene.mjs';
+import { mountPlot } from './plot.mjs?v=property';
 
 const $ = (id) => document.getElementById(id);
 const select = (query) => [...document.querySelectorAll(query)];
@@ -84,7 +85,7 @@ function updateCalendar() {
 
 function formatSite() {
   const { site, space } = state;
-  $('site-title').textContent = site.name;
+  $('site-title').textContent = site.sample ? 'Stockholm reference site' : site.name;
   const subtitle = [site.subtitle, site.sample ? '' : site.locator].filter(Boolean).join(' / ');
   $('site-subtitle').replaceChildren(document.createTextNode(subtitle));
   if (site.sample) $('site-subtitle').append(el('span', 'demo-tag', 'Sample site'));
@@ -120,6 +121,7 @@ function calculateStudy() {
   chart.setAttribute('aria-label', `Solar elevation on ${dateFormatter.format(state.date)}. Estimated direct light at the center: ${duration(daily.totals[0])}.`);
   renderPlants();
   renderPlan();
+  property.update({ ...state, daily });
   requestScene();
 }
 
@@ -163,6 +165,7 @@ function renderScene() {
     });
   }
   paintSunChart(chart, daily.path, state.minute, solar);
+  property.time(state.minute, solar);
 }
 function requestScene() {
   if (!pendingFrame) pendingFrame = requestAnimationFrame(renderScene);
@@ -367,23 +370,27 @@ function stopTime() {
   control.replaceChildren(icon('play'));
   control.setAttribute('aria-label', 'Play sun movement');
   control.title = 'Play sun movement';
+  property.playing(false);
 }
-$('play').addEventListener('click', () => {
+function toggleTime() {
   if (timer != null) return stopTime();
   const control = $('play');
   control.replaceChildren(icon('pause'));
   control.setAttribute('aria-label', 'Pause sun movement');
   control.title = 'Pause sun movement';
+  property.playing(true);
   timer = setInterval(() => {
     state.minute = (state.minute + 10) % 1440;
     requestScene();
   }, 125);
-});
-$('time').addEventListener('input', (event) => {
+}
+$('play').addEventListener('click', toggleTime);
+function changeTime(minute) {
   stopTime();
-  state.minute = Number(event.target.value);
+  state.minute = minute;
   requestScene();
-});
+}
+$('time').addEventListener('input', (event) => changeTime(Number(event.target.value)));
 $('date').addEventListener('change', (event) => {
   const input = event.target;
   if (!input.value || !input.validity.valid) {
@@ -442,4 +449,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && tim
 const resize = new ResizeObserver(requestScene);
 resize.observe(scene);
 resize.observe(chart);
+const property = mountPlot({
+  changeDate(date) {
+    state.date = date;
+    state.preferredDay = date.getUTCDate();
+    calculateStudy();
+  },
+  changeTime,
+  toggleTime,
+});
 calculateStudy();
