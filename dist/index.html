@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore how sunlight reaches your apartment and plan a balcony garden for the light you have.">
+  <meta name="theme-color" content="#162c22">
+  <title>SunShader | Find your light</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12m0-14.14-2.12 2.12m-9.9 9.9-2.12 2.12"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 4c1 10-3 15-9 15a6 6 0 0 1-6-6C5 7 11 4 20 4ZM4 21l10-10"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><path class="cutout" d="M8 3v6m8 0v6m-7 0v6"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2.2 6M4 5v6h6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 6 10 6-10 6z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+    <symbol id="i-rise" viewBox="0 0 24 24"><path d="M4 18h16M2 22h20m-16-8a6 6 0 0 1 12 0M12 3v2M4.93 7l1.42 1.42M19.07 7l-1.42 1.42"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="shell header-inner">
+      <a class="wordmark" href="#study" aria-label="SunShader home"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>SunShader</a>
+      <nav aria-label="Main navigation">
+        <a class="nav-link current" href="#study"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>Sun study</a>
+        <a class="nav-link" href="#plants"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg>Plant planner</a>
+      </nav>
+      <button class="help" id="about" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>About the data</span></button>
+    </div>
+  </header>
+  <main class="shell" id="study">
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">Find your light.</h1>
+        <p>Explore your home’s sunlight and grow a garden that fits.</p>
+      </div>
+      <div class="search-area">
+        <form id="address-form" class="search-form" role="search">
+          <label for="address" class="sr-only">Street address and city</label>
+          <div class="search-input"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><input id="address" type="search" placeholder="Enter a street address and city" required maxlength="180" autocomplete="off" aria-describedby="address-status"></div>
+          <button type="submit" id="analyze" class="primary">Analyze location</button>
+        </form>
+        <p id="address-status" class="search-status" role="status">Try an address or enter latitude, longitude.</p>
+        <div id="matches" class="matches" hidden></div>
+      </div>
+    </section>
+    <section aria-labelledby="site-title">
+      <div class="study-heading">
+        <div class="site-id"><span class="location-mark"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></span><div><h2 id="site-title">Stockholm balcony</h2><p id="site-subtitle">Stockholm, Sweden <span class="demo-tag">Sample site</span></p></div></div>
+        <div class="site-actions"><button id="demo" class="plain" type="button" hidden>Try sample site</button><button id="edit" class="outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg> Edit my space</button></div>
+      </div>
+      <div class="workspace">
+        <section class="model-panel" aria-labelledby="model-title">
+          <div class="map" id="map">
+            <canvas id="scene" aria-label="Isometric estimate of nearby building footprints and shadows" role="img"></canvas>
+            <div class="map-heading"><h3 id="model-title">Site model</h3><span id="map-detail">Building footprints &amp; shadows</span></div>
+            <div class="map-controls" aria-label="Map controls">
+              <div class="map-stack"><button id="zoom-in" class="icon-btn" type="button" aria-label="Zoom in" title="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button><button id="zoom-out" class="icon-btn" type="button" aria-label="Zoom out" title="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button></div>
+              <button id="view" class="icon-btn" type="button" aria-label="Switch to overhead view" title="Switch to overhead view"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg></button>
+            </div>
+            <div class="map-compass" aria-label="North direction"><b>N</b><svg viewBox="0 0 26 33" aria-hidden="true"><path d="M13 3 22 26 13 22 4 26Z"/><path d="M13 3v19l9 4Z"/></svg></div>
+            <div class="map-legend" aria-label="Map legend"><span><i class="swatch sunlight"></i> Sunlit</span><span><i class="swatch shadow"></i> Shade</span><span><i class="swatch balcony"></i> My space</span></div>
+            <span class="map-scale" id="map-scale">10 m</span>
+            <div id="map-markers" aria-label="Plant positions"></div>
+            <noscript><p class="noscript">Enable JavaScript to look up an address and explore the site model.</p></noscript>
+          </div>
+          <div class="time-controls">
+            <div class="time-top"><button class="play" type="button" id="play" aria-label="Play sun movement" title="Play sun movement"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><div><label for="time">Time of day</label><p id="timezone">Stockholm local time</p></div><output id="time-label" for="time">14:00</output></div>
+            <input id="time" type="range" min="0" max="1435" step="5" value="840" aria-label="Time of day">
+            <div class="ticks"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+          </div>
+        </section>
+        <aside class="sun-panel" aria-labelledby="sun-title">
+          <div class="panel-title"><span class="sun-emblem"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg></span><div><h2 id="sun-title">Sunlight analysis</h2><p id="orientation">Southwest-facing balcony</p></div></div>
+          <div class="calendar">
+            <div class="calendar-top"><label for="date">Study date</label><input id="date" type="date" value="2026-06-21"></div>
+            <div class="periods" role="group" aria-label="Date slider interval"><button type="button" data-period="day" aria-pressed="false">Day</button><button type="button" data-period="week" aria-pressed="false">Week</button><button type="button" data-period="month" aria-pressed="true">Month</button><button type="button" data-period="season" aria-pressed="false">Season</button></div>
+            <input id="date-range" type="range" min="0" max="11" value="5" step="1" aria-label="Month of year">
+            <div class="ticks" id="date-ticks"><span>Jan</span><span>Apr</span><span>Jul</span><span>Oct</span><span>Dec</span></div>
+          </div>
+          <div class="sun-result">
+            <div><p class="metric-heading">Estimated direct sun</p><p id="direct" class="sun-hours">…</p><p class="metric-caption" id="light-tier">At the center of your space</p></div>
+            <canvas id="sun-chart" role="img" aria-label="Sun elevation throughout the selected day"></canvas>
+          </div>
+          <dl class="solar-data">
+            <div><dt><svg class="icon" aria-hidden="true"><use href="#i-rise"/></svg> Sunrise</dt><dd id="sunrise">…</dd></div>
+            <div><dt><svg class="icon" aria-hidden="true"><use href="#i-rise"/></svg> Sunset</dt><dd id="sunset">…</dd></div>
+            <div><dt><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg> Sun position</dt><dd id="position">…</dd></div>
+          </dl>
+          <p class="source-note" id="source-note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Illustrative geometry. Clear-sky estimates.</span></p>
+        </aside>
+      </div>
+    </section>
+    <section id="plants" class="plants" aria-labelledby="plants-title">
+      <div class="plants-heading"><div><h2 id="plants-title">What to grow here</h2><p id="plant-context">Find plants for each pocket of light in your space.</p></div><div class="filters" role="group" aria-label="Filter plant recommendations"><button type="button" data-filter="all" aria-pressed="true">Best matches</button><button type="button" data-filter="sun" aria-pressed="false">Full sun</button><button type="button" data-filter="part" aria-pressed="false">Part sun</button><button type="button" data-filter="shade" aria-pressed="false">Shade</button></div></div>
+      <div class="plant-list" id="plant-list"></div>
+      <p class="plant-status" id="plant-status" role="status"></p>
+      <section class="planting" aria-labelledby="plan-title">
+        <div class="plan-heading"><div><h3 id="plan-title">Your planting plan</h3><p id="plan-summary">Add a plant to see where it fits.</p></div><div class="zone-key" id="zone-key"></div></div>
+        <div class="plan-grid" id="plan-grid" aria-label="Balcony planting positions"></div>
+        <p class="plan-note" id="plan-note" role="status">Select a plant above, then move it between positions in the plan.</p>
+      </section>
+    </section>
+    <footer><span>SunShader</span><div>Map tiles from <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> and <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>. Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Weather data from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.</div></footer>
+  </main>
+  <dialog id="space-dialog" aria-labelledby="space-title">
+    <form method="dialog" id="space-form">
+      <div class="dialog-heading"><h2 id="space-title">Edit my space</h2><button class="icon-btn" data-close type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+      <p>Use a compass while facing outward from the balcony or window. Measure the area where you can place pots.</p>
+      <div class="field-grid">
+        <label>Facing direction<select id="facing"><option value="0">North</option><option value="45">Northeast</option><option value="90">East</option><option value="135">Southeast</option><option value="180">South</option><option value="225">Southwest</option><option value="270">West</option><option value="315">Northwest</option></select></label>
+        <label>Floor above ground<input id="floor" type="number" min="0" max="90" required></label>
+        <label>Width (m)<input id="space-width" type="number" min="0.6" max="30" step="0.1" required></label>
+        <label>Depth (m)<input id="space-depth" type="number" min="0.4" max="12" step="0.1" required></label>
+        <label>Space type<select id="kind"><option value="balcony">Balcony</option><option value="terrace">Terrace</option><option value="window">Window ledge</option></select></label>
+        <label>Overhead cover<select id="cover"><option value="0">Open above</option><option value="1">Covered above</option></select></label>
+      </div>
+      <button class="primary" type="submit">Update space</button>
+    </form>
+  </dialog>
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <div class="dialog-heading"><h2 id="about-title">About the data</h2><button class="icon-btn" data-close type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p>Address searches go to <a href="https://github.com/komoot/photon" target="_blank" rel="noreferrer">Photon</a>. Nearby building footprints come from <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>, with <a href="https://wiki.openstreetmap.org/wiki/Overpass_API" target="_blank" rel="noreferrer">Overpass</a> as a fallback. The selected coordinates are sent to <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo</a> for timezone and recent temperature history. Enter coordinates directly to skip address search.</p>
+    <p>The map is an exterior model. SunShader uses estimated vector heights or mapped heights and building levels where available. Overpass buildings without a height or level count are modeled at 9 m. Your space starts with estimated settings. Edit its dimensions and direction to refine the study.</p>
+    <p>Sun hours assume clear skies. Trees, terrain, railings, overhangs other than the selected cover, and unmapped buildings can change the light. Plant suggestions use modeled sun and seasonal temperatures. Check the plant label for cultivar and container needs.</p>
+    <p>SunShader keeps the current address and planting plan in this tab’s memory. Suggestions draw on <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/growing-herbs" target="_blank" rel="noreferrer">University of Minnesota Extension’s herb guidance</a>.</p>
+  </dialog>
+</body>
+</html>

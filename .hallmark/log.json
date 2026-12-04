@@ -1,0 +1,35 @@
+[
+ {
+  "shape": "app screen",
+  "theme": "hedgerow",
+  "axes": "dark/high-contrast-serif/chromatic-green",
+  "hero": "working site model",
+  "nav": "top bar",
+  "footer": "data attribution",
+  "imagery": "site simulation and plant portraits",
+  "photos": [
+   "lavender",
+   "rosemary",
+   "basil",
+   "mint",
+   "sage",
+   "fern",
+   "chives",
+   "parsley",
+   "hosta"
+  ],
+  "entry": "address lookup",
+  "fingerprint": "sunshader-study",
+  "sections": [
+   "location search",
+   "sun study",
+   "plant guide",
+   "planting plan"
+  ],
+  "signature": "mapped building shadows over a balcony plan",
+  "waived": [],
+  "prompt": "Interactive apartment sunlight and planting planner by address",
+  "date": "2026-12-04",
+  "mode": "build"
+ }
+]
