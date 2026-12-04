@@ -1,10 +1,10 @@
-import { bearingVector, clamp, plantCatalog } from './model.mjs?v=boundary';
-import { plantCutout } from './plant-visual.mjs?v=garden-release';
+import { bearingVector, clamp, plantCatalog } from './model.mjs?v=seasons';
+import { plantCutout } from './plant-visual.mjs?v=seasons';
 import { drawStreetLabels, drawStreetLines } from './street-view.mjs?v=facade';
-import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs?v=boundary';
+import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs?v=seasons';
 
 const colorKeys = ['plot-paper', 'plot-grid', 'plot-grid-major', 'plot-lawn', 'plot-lawn-3d', 'plot-earth',
-  'plot-boundary', 'plot-boundary-halo', 'plot-shadow', 'plot-night', 'plot-ink', 'plot-text-halo', 'plot-muted', 'plot-select',
+  'plot-boundary', 'plot-boundary-halo', 'plot-shadow-hatch', 'plot-shadow', 'plot-night', 'plot-ink', 'plot-text-halo', 'plot-muted', 'plot-select',
   'plot-house', 'plot-house-edge', 'plot-garage', 'plot-garage-edge', 'plot-glass', 'plot-glass-edge',
   'plot-hedge', 'plot-hedge-edge', 'plot-tree', 'plot-tree-edge', 'plot-shrub', 'plot-shrub-edge',
   'plot-bed', 'plot-bed-edge', 'plot-garden', 'plot-garden-edge', 'plot-patio', 'plot-patio-edge',
@@ -141,19 +141,13 @@ function drawExposure(ctx, paint, view, plot, exposure) {
   ctx.restore();
 }
 
-function drawShadows(ctx, paint, plot, solar) {
-  const ray = rayFor(solar);
+function traceShade(paint, plot, ray) {
   if (!ray) {
-    paint.polygon(plot.boundary, { fill: 'night' });
+    paint.path(plot.boundary);
     return;
   }
   const { minX, minY, maxX, maxY } = plot.bounds;
   const spacing = Math.max(.22, Math.ceil(Math.max((maxX - minX) / 132, (maxY - minY) / 132) * 6) / 6);
-  ctx.save();
-  ctx.beginPath();
-  paint.path(plot.boundary);
-  ctx.clip();
-  ctx.beginPath();
   for (let y = minY; y < maxY; y += spacing) {
     let run = null;
     for (let x = minX; x <= maxX + spacing; x += spacing) {
@@ -164,8 +158,31 @@ function drawShadows(ctx, paint, plot, solar) {
       run = null;
     }
   }
-  ctx.fillStyle = paint.color('shadow');
-  ctx.fill();
+}
+
+function drawShadows(ctx, paint, plot, solar, hatch) {
+  if (!solar) return;
+  const ray = rayFor(solar);
+  ctx.save();
+  ctx.beginPath();
+  paint.path(plot.boundary);
+  ctx.clip();
+  ctx.beginPath();
+  traceShade(paint, plot, ray);
+  if (hatch) {
+    ctx.clip();
+    ctx.beginPath();
+    for (let x = -hatch.height; x < hatch.width; x += 8) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + hatch.height, hatch.height);
+    }
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = paint.color('shadow-hatch');
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = paint.color(ray ? 'shadow' : 'night');
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -334,6 +351,7 @@ export function paintPlot(canvas, { plot, exposure, solar, mode, selected, inspe
     paint.polygon(plot.boundary, { fill: 'lawn' });
     if (mode === 'sun') drawExposure(ctx, paint, view, plot, exposure);
     drawGrid(ctx, width, height, view);
+    drawShadows(ctx, paint, plot, solar, mode === 'sun' ? { width, height } : null);
     if (streets.length) drawStreetLines(ctx, streets, view.project, view.scale);
     drawFeature2d(paint, features, selected);
     for (const feature of features) if (feature.plantId) plantSymbol(ctx, view, feature, redraw);

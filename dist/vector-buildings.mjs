@@ -1,6 +1,6 @@
 import { PbfReader } from './vendor/pbf.mjs';
 import { VectorTile } from './vendor/vector-tile.mjs';
-import { clamp, radians } from './model.mjs?v=boundary';
+import { clamp, radians } from './model.mjs?v=seasons';
 import { closestOnLine, projectFromSite, streetStyles } from './streets.mjs?v=facade';
 
 let manifest;

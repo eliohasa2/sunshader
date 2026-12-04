@@ -1,4 +1,4 @@
-import { bearingVector, clamp, dot, radians, receivesSun, shift } from './model.mjs?v=boundary';
+import { bearingVector, clamp, dot, radians, receivesSun, shift } from './model.mjs?v=seasons';
 
 const colorNames = [
   'model', 'grid', 'green', 'panel', 'muted', 'gold', 'gold-ink', 'gold-bright', 'mint-line',

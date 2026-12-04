@@ -279,9 +279,53 @@ const catalog = [
   { id: 'raspberry', name: 'Raspberry', category: 'fruit', kind: 'shrub', spread: .85, height: 1.6, type: 'sun', min: 5.5, ideal: 8, cold: -24, frost: 1, days: [12, 24], habitat: 'moist', note: 'Provide a support and leave room to access the canes.' },
   { id: 'tomato', name: 'Cherry tomato', category: 'vegetable', type: 'sun', min: 6, ideal: 8, cold: null, frost: 10, days: [21, 31], pot: .56, note: 'Plant out after frost and provide a stake or cage.' },
   { id: 'lettuce', name: 'Red leaf lettuce', category: 'vegetable', type: 'part', min: 3, ideal: 5, max: 8, cold: null, frost: 1, days: [8, 20], habitat: 'moist', pot: .26, note: 'Choose a cooler spot during warm weather to delay bolting.' },
+  { id: 'cucumber', name: 'Cucumber', category: 'vegetable', type: 'sun', min: 6, ideal: 8, cold: null, frost: 10, days: [20, 30], habitat: 'moist', spread: .65, note: 'Plant after frost and train the vine up a trellis.' },
+  { id: 'pepper', name: 'Sweet bell pepper', category: 'vegetable', type: 'sun', min: 6, ideal: 8, cold: null, frost: 12, days: [22, 32], pot: .46, note: 'Transplant after frost to a warm, sheltered spot.' },
+  { id: 'carrot', name: 'Carrot', category: 'vegetable', type: 'part', min: 4.5, ideal: 6.5, cold: null, frost: -1, days: [10, 23], habitat: 'moist', pot: .20, note: 'Sow directly in deep, loose soil and thin the seedlings.' },
+  { id: 'potato', name: 'Potato', category: 'vegetable', type: 'sun', min: 6, ideal: 8, cold: null, frost: 0, days: [12, 24], pot: .45, note: 'Plant seed potatoes in workable soil and protect emerging shoots from frost.' },
+  { id: 'zucchini', name: 'Zucchini', category: 'vegetable', type: 'sun', min: 6, ideal: 8, cold: null, frost: 9, days: [20, 30], habitat: 'moist', spread: 1.1, note: 'Allow room for the leaves and plant out after the soil warms.' },
+  { id: 'sunflower', name: 'Dwarf sunflower', category: 'flower', type: 'sun', min: 6, ideal: 8, cold: null, frost: 3, days: [16, 29], pot: .38, note: 'Plant after frost in a sunny spot with freely draining soil.' },
+  { id: 'rose', name: 'Compact shrub rose', category: 'flower', kind: 'shrub', spread: 1.05, height: 1.1, type: 'sun', min: 5.5, ideal: 7, cold: -18, frost: -1, days: [12, 25], note: 'Choose a locally hardy cultivar and give it fertile, well-drained soil.' },
+  { id: 'hydrangea', name: 'Mophead hydrangea', category: 'flower', kind: 'shrub', spread: 1.3, height: 1.35, type: 'part', min: 2, ideal: 4, max: 6, cold: -15, frost: 1, days: [13, 25], habitat: 'moist', note: 'Choose a spot with morning sun, afternoon shade and moisture-retentive soil.' },
+  { id: 'blueberry', name: 'Highbush blueberry', category: 'fruit', kind: 'shrub', spread: 1.3, height: 1.5, type: 'sun', min: 6, ideal: 8, cold: -24, frost: -1, days: [11, 25], habitat: 'moist', note: 'Use acidic, well-drained soil and select a cultivar suited to your winters.' },
 ];
 
 export const plantCatalog = Object.fromEntries(catalog.map((plant) => [plant.id, { category: 'foliage', kind: 'plant', ...plant }]));
+const plantAliases = {
+  tomato: 'tomatoes tomat tomater solanum lycopersicum',
+  cucumber: 'cucumbers gurka gurkor cucumis sativus',
+  pepper: 'peppers paprika sweet capsicum capsicum annuum',
+  carrot: 'carrots morot morötter daucus carota',
+  potato: 'potatoes potatis solanum tuberosum',
+  zucchini: 'zucchinis courgette courgettes summer squash',
+  sunflower: 'sunflowers solros helianthus',
+  rose: 'roses ros rosor rosa',
+  blueberry: 'blueberries blåbär vaccinium',
+  strawberry: 'strawberries jordgubbe jordgubbar fragaria',
+  raspberry: 'raspberries hallon rubus',
+  apple: 'apples äpplen äpple malus',
+  peas: 'pea sugar snap sugar snaps ärtor',
+  lettuce: 'salad leaf sallad',
+  lavender: 'lavendel lavandula',
+  basil: 'basilika ocimum',
+};
+function plantWords(text) {
+  return text.toLowerCase().normalize('NFD').replace(/\p{Mark}/gu, '').match(/[\p{Letter}\p{Number}]+/gu) ?? [];
+}
+export function matchesPlant(plant, query) {
+  const name = plantWords(`${plant.id} ${plant.name} ${plantAliases[plant.id] ?? ''}`);
+  return plantWords(query).every((word) => name.some((part) => part.startsWith(word)));
+}
+
+export function plantingFit(plant, spot, exposureReady) {
+  if (!exposureReady) return null;
+  if (!spot) return 0;
+  const lightPenalty = spot.penalty / Math.max(3, plant.min, plant.max ?? 0);
+  const preference = Math.max(0, plant.ideal - spot.hours) * .025;
+  const sunFit = clamp(1 - lightPenalty - preference, 0, 1);
+  return Math.round(100 * sunFit * (plant.seasonFit ?? 1));
+}
+
 export const lightClass = (hours) => hours >= 6 ? 'sun' : hours >= 3 ? 'part' : 'shade';
 export const lightText = { sun: 'Full sun', part: 'Part sun', shade: 'Shade' };
 
@@ -336,6 +380,8 @@ export function recommendPlants(totals, climate, date, space) {
       : coolDay > 4 ? 'Wait for warmer days' : overwinter ? 'Plan for winter protection' : '';
     const score = (bestLight?.score ?? -100) - coldNight * .8 - coolDay * .4 - hotStress * .65 - daytimePenalty
       - habitatPenalty - (overwinter ? .35 : 0) - (fits ? 0 : 6);
-    return { ...plant, options, seasonal, overwinter, fits, suitable, climateNote, score };
+    const seasonFit = nights == null && daytime == null ? null
+      : clamp(1 - coldNight * .10 - coolDay * .055 - hotStress * .07 - habitatPenalty * .045, 0, 1);
+    return { ...plant, options, seasonal, overwinter, fits, suitable, climateNote, score, seasonFit };
   }).sort((a, b) => Number(b.suitable) - Number(a.suitable) || b.score - a.score);
 }

@@ -1,9 +1,9 @@
-import { clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=boundary';
+import { clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=seasons';
 import { areaOf, boundsOf, calculateExposure, centerOf, featureTypes, geometryOf, restorePlot,
-  hasGardenRoom, outlineIssue, preparePlot, sampleInterval, zoneCells } from './plot-model.mjs?v=boundary';
-import { paintPlot, plantAtScreen } from './plot-view.mjs?v=boundary';
+  hasGardenRoom, litAt, outlineIssue, preparePlot, rayFor, sampleInterval, zoneCells } from './plot-model.mjs?v=seasons';
+import { paintPlot, plantAtScreen } from './plot-view.mjs?v=seasons';
 import { siteStreets } from './streets.mjs?v=facade';
-import { bindPlantDrag } from './plant-visual.mjs?v=garden-release';
+import { bindPlantDrag } from './plant-visual.mjs?v=seasons';
 
 const $ = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
@@ -64,7 +64,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
   const viewButtons = [...document.querySelectorAll('[data-plot-view]')];
   const editorType = $('plot-feature-type');
   const state = { mode: 'sun', pan: [0, 0], zoom: 1, angle: -.22, selected: null, operation: null, inspection: null };
-  let study, plot, prepared, exposure, currentKey, painterView, pointer, editor, worker, removed, lastSolar;
+  let study, plot, prepared, exposure, currentKey, painterView, pointer, editor, worker, removed, lastSolar, lastMinute = 840;
   let requestID = 0, pending = 0, loaded = false, exposureError = false;
   const feature = () => plot.features.find(({ id }) => id === state.selected);
   const status = (text) => { $('plot-message').textContent = text; };
@@ -159,10 +159,23 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
       : state.mode === '3d' ? 'Drag plants to move them. Drag the ground to rotate.'
       : exposure ? `${number.format(exposure.step)} m grid · ${sampleInterval}-minute intervals`
       : exposureError ? 'Could not calculate direct sun' : 'Calculating direct sun…';
-    const reading = state.inspection && nearestCell(state.inspection);
-    $('plot-selected-reading').textContent = reading ? `${toHours(reading.minutes)} direct sun at this spot`
-      : state.inspection ? 'No open-ground reading here.' : 'Select any spot to read its exposure.';
+    updateReading();
     canvas.setAttribute('aria-label', `${$('plot-view-title').textContent}. ${toArea(areaOf(shape))}. ${plot.features.length} site features.`);
+  }
+  function updateReading() {
+    const point = state.inspection;
+    if (!point) {
+      $('plot-selected-reading').textContent = 'Select open ground to read its exposure.';
+      return;
+    }
+    const daily = nearestCell(point);
+    if (!daily) {
+      $('plot-selected-reading').textContent = exposure ? 'No open-ground reading here.' : 'Calculating exposure at this spot…';
+      return;
+    }
+    const current = rayFor(lastSolar);
+    const light = lastSolar ? current && litAt(prepared, ...point, current) ? 'Direct sun' : 'Shade' : 'Local time skipped';
+    $('plot-selected-reading').textContent = `${toHours(daily.minutes)} daily · ${light} at ${clockText(lastMinute)}`;
   }
   function nearestCell(point) {
     if (!exposure || !pointInPolygon(point, plot.boundary)) return null;
@@ -202,7 +215,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     if (typeof Worker === 'function') {
       worker?.terminate();
       try {
-        worker = new Worker(new URL('./plot-worker.mjs?v=boundary', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./plot-worker.mjs?v=seasons', import.meta.url), { type: 'module' });
         worker.onmessage = ({ data }) => {
           if (data.error) fallback();
           else scheduleResult(data.result, data.id);
@@ -626,14 +639,8 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
   canvas.addEventListener('lostpointercapture', endPointer);
   canvas.addEventListener('pointerleave', () => map.classList.remove('plant-hover'));
 
-  $('plot-time').addEventListener('input', (event) => {
-    if (!state.operation && state.mode !== '3d') mode('3d', true);
-    changeTime(+event.target.value);
-  });
-  $('plot-play').addEventListener('click', () => {
-    if (!state.operation && state.mode !== '3d') mode('3d', true);
-    toggleTime();
-  });
+  $('plot-time').addEventListener('input', (event) => changeTime(+event.target.value));
+  $('plot-play').addEventListener('click', toggleTime);
   for (const preset of presets) preset.addEventListener('click', () => {
     const [month, day] = preset.dataset.plotDate.split('-').map(Number);
     changeDate(dateAt(study.date.getUTCFullYear(), month - 1, day));
@@ -675,16 +682,18 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     },
     time(minute, solar) {
       lastSolar = solar;
+      lastMinute = minute;
       const value = clockText(minute);
       const slider = $('plot-time');
       slider.value = minute;
       slider.setAttribute('aria-valuetext', value);
       slider.style.setProperty('--progress', `${100 * minute / 1435}%`);
       $('plot-time-label').textContent = value;
-      if (state.mode === '3d') queuePaint();
+      if (state.mode === 'sun') updateReading();
+      queuePaint();
     },
     playing(playing) {
-      $('plot-play').setAttribute('aria-label', playing ? 'Pause property shadows' : 'Play property shadows');
+      $('plot-play').setAttribute('aria-label', playing ? 'Pause property sunlight' : 'Play property sunlight');
       $('plot-play').querySelector('use').setAttribute('href', playing ? '#i-pause' : '#i-play');
     },
   };

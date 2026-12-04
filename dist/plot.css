@@ -7,7 +7,8 @@
   --plot-earth: #6a7758;
   --plot-boundary: #203d2c;
   --plot-boundary-halo: #f7fae8;
-  --plot-shadow: #253e3263;
+  --plot-shadow: #253e3252;
+  --plot-shadow-hatch: #203d405c;
   --plot-night: #3d52616b;
   --plot-ink: #203d31;
   --plot-text-halo: #f7fae8;
@@ -160,3 +161,6 @@
   .topbar nav { order: 2; width: 100%; min-height: 37px; gap: var(--space-md); }
   .topbar .help { margin-left: auto; }
 }
+.plot-legend .plot-reading { display: grid; gap: var(--space-3xs); margin-left: auto; }
+.plot-shade-key { font-weight: 650; color: var(--green); }
+@media (max-width: 700px) { .plot-legend .plot-reading { margin-left: 0; } }

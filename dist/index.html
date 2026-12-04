@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./plot.css?v=boundary">
+  <link rel="stylesheet" href="./plot.css?v=seasons">
   <link rel="stylesheet" href="./streets.css?v=garden-release">
-  <link rel="stylesheet" href="./balcony.css?v=facade">
-  <script type="module" src="./app.mjs?v=boundary"></script>
+  <link rel="stylesheet" href="./balcony.css?v=seasons">
+  <script type="module" src="./app.mjs?v=seasons"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -109,17 +109,17 @@
               <div class="plot-orientation" aria-label="North direction"><span>N</span><strong aria-hidden="true">↑</strong></div>
               <span class="plot-scale" id="plot-scale">5 m</span>
               <div class="plot-mode-bar" id="plot-mode-bar" hidden><span id="plot-mode-instruction"></span><button class="outline" id="plot-finish" type="button" hidden>Finish outline</button><button class="outline" id="plot-undo" type="button" hidden>Undo corner</button><button class="outline" id="plot-cancel" type="button">Cancel</button></div>
-              <p class="sr-only" id="plot-map-help">Drag features to move them in the 2D views. Use the feature list to select and edit objects. When the map is focused, use the arrow keys to pan, plus and minus to zoom, and Home to fit the plot.</p>
+              <p class="sr-only" id="plot-map-help">Drag plants to move them in any view. Use the feature list to select and edit objects. When the map is focused, use the arrow keys to pan, plus and minus to zoom, and Home to fit the plot.</p>
             </div>
             <div class="plot-legend" id="plot-legend" aria-label="Sun hours color legend">
-              <span>Direct sun</span><div class="plot-swatches"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><div><span>0 h</span><span>4 h</span><span>8 h</span><span>12+ h</span></div></div><span id="plot-selected-reading">Select any spot to read its exposure.</span>
+              <span>Daily direct sun</span><div class="plot-swatches"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><div><span>0 h</span><span>4 h</span><span>8 h</span><span>12+ h</span></div></div><div class="plot-reading"><span class="plot-shade-key">Hatched areas are in shade at the selected time.</span><span id="plot-selected-reading">Select open ground to read its exposure.</span></div>
             </div>
             <div class="plot-timeline">
-              <div class="plot-time-control"><label for="plot-time">Shadow time <output id="plot-time-label" for="plot-time">14:00</output></label><div><button class="play" type="button" id="plot-play" aria-label="Play property shadows"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><input id="plot-time" type="range" min="0" max="1435" step="5" value="840"></div><p id="plot-daylight"></p></div>
+              <div class="plot-time-control"><label for="plot-time">Time of day <output id="plot-time-label" for="plot-time">14:00</output></label><div><button class="play" type="button" id="plot-play" aria-label="Play property sunlight"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><input id="plot-time" type="range" min="0" max="1435" step="5" value="840"></div><p id="plot-daylight"></p></div>
             </div>
           </div>
           <aside class="plot-inspector" aria-labelledby="plot-inspector-title">
-            <div class="plot-inspector-head"><p id="plot-source">Reference layout · approximate measurements</p><h3 id="plot-inspector-title">Plot details</h3><div class="plot-summary" id="plot-summary"></div></div>
+            <div class="plot-inspector-head"><p id="plot-source">Estimated study outline</p><h3 id="plot-inspector-title">Plot details</h3><div class="plot-summary" id="plot-summary"></div></div>
             <div class="plot-roster"><div class="plot-roster-head"><h4>Features</h4><span id="plot-count"></span></div><div class="plot-feature-list" id="plot-feature-list" aria-label="Property features"></div></div>
             <div class="plot-feature-detail" id="plot-feature-detail"></div>
           </aside>
@@ -136,7 +136,13 @@
       </div>
     </section>
       <section id="balcony" class="balcony-heading" aria-labelledby="balcony-heading">
-        <div class="balcony-title-line"><div><h2 id="balcony-heading">Place your balcony</h2><p>Use the building selector to highlight your building, then drag the balcony to its wall.</p></div></div>
+        <div class="balcony-title-line"><div><h2 id="balcony-heading">Balconies</h2><p>Select a balcony, then drag it to its wall. Each balcony has its own sunlight study.</p></div></div>
+        <div class="balcony-manager" aria-label="Balcony list">
+          <label>Balcony study<select id="balcony-select"></select></label>
+          <label>Balcony name<input id="balcony-name" maxlength="48"></label>
+          <button type="button" class="outline" id="balcony-add"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add balcony</button>
+          <button type="button" class="outline" id="balcony-delete" hidden>Delete selected balcony</button>
+        </div>
         <p id="balcony-unmapped" class="locator-empty" hidden>A complete building outline is unavailable. You can draw the building in the property plan and select it here.</p>
         <div class="facade-editor" id="facade-editor">
           <div class="facade-stage">
@@ -155,7 +161,7 @@
             </div>
             <details class="facade-alternative"><summary>Place using controls</summary><label>Building side<select id="facade-side"></select></label><label>Position along the side<input id="facade-offset" type="range" min="0" max="100" value="50" disabled></label></details>
             <p id="facade-status" role="status">No balcony placed.</p>
-            <button type="button" class="outline" id="facade-remove" hidden>Remove balcony</button>
+            <button type="button" class="outline" id="facade-remove" hidden>Clear placement</button>
           </div>
         </div>
       </section>
@@ -196,9 +202,15 @@
     </section>
     <section id="plants" class="plants" aria-labelledby="plants-title" hidden>
       <div class="plants-heading"><div><h2 id="plants-title">What to grow on the property</h2><p id="plant-context">Calculating garden sunlight…</p></div></div>
+      <div class="plant-search">
+        <label for="plant-search">Search plants</label>
+        <input id="plant-search" type="search" placeholder="Try tomatoes, roses or cucumbers" autocomplete="off" maxlength="80" aria-describedby="plant-fit-help">
+        <p id="plant-fit-help">Planting fit estimates how well local temperatures, direct sun and planting space suit each plant on the study date.</p>
+      </div>
       <div class="filters garden-filters" role="group" aria-label="Garden plant categories">
         <button type="button" data-filter="all" aria-pressed="true">Best matches</button><button type="button" data-filter="tree" aria-pressed="false">Trees</button><button type="button" data-filter="foliage" aria-pressed="false">Plants &amp; herbs</button><button type="button" data-filter="flower" aria-pressed="false">Flowers</button><button type="button" data-filter="vegetable" aria-pressed="false">Vegetables</button><button type="button" data-filter="fruit" aria-pressed="false">Fruit</button>
       </div>
+      <p id="plant-result-count" class="sr-only" role="status"></p>
       <div class="plant-list" id="plant-list"></div>
       </section>
     <footer><span>SunShader</span><div>Map tiles from <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> and <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>. Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Weather data from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.</div></footer>
@@ -237,7 +249,7 @@
     <p>Mapped streets are from OpenStreetMap. The site draws road centerlines with schematic widths.</p>
     <p>The map is an exterior model. SunShader uses estimated vector heights or mapped heights and building levels where available. Overpass buildings without a height or level count are modeled at 9 m. Balcony direction comes from the building side you choose. Enter the floor and adjust the dimensions for a closer sunlight estimate.</p>
     <p>Sun hours assume clear skies. The property plan includes the trees and obstructions that you draw, using their dimensions and modeled heights. Crowns and greenhouse roofs are treated as opaque. Terrain, railings, unmapped buildings and leaf cover across the seasons can change the light. Plant suggestions use modeled sun and seasonal temperatures. Check the plant label for cultivar and container needs.</p>
-    <p>The current address stays in this tab’s memory. Property edits and balcony positions are saved in this browser by location. The study outline uses nearby roads as a guide. Enter measured corners to use your own property boundary. Plant suggestions use local historical temperatures, the study date, modeled light and planting space. See growing guidance from <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/planting-the-vegetable-garden" target="_blank" rel="noreferrer">UMN Extension</a>, <a href="https://www.rhs.org.uk/advice/grow-your-own/containers/june-edible-container-idea" target="_blank" rel="noreferrer">RHS</a> and <a href="https://ucanr.edu/program/uc-small-farms-network/article/lemongrass" target="_blank" rel="noreferrer">UC Agriculture and Natural Resources</a>.</p>
+    <p>The current address stays in this tab’s memory. Property edits and balcony studies are saved in this browser by location. The study outline uses nearby roads as a guide. Enter measured corners to use your own property boundary. Plant suggestions use local historical temperatures, the study date, modeled light and planting space. See growing guidance from <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/planting-the-vegetable-garden" target="_blank" rel="noreferrer">UMN Extension</a>, <a href="https://www.rhs.org.uk/advice/grow-your-own/containers/june-edible-container-idea" target="_blank" rel="noreferrer">RHS</a> and <a href="https://ucanr.edu/program/uc-small-farms-network/article/lemongrass" target="_blank" rel="noreferrer">UC Agriculture and Natural Resources</a>.</p>
   </dialog>
 </body>
 </html>

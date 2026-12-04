@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { conditionsFor, dateAt, plantCatalog, plantCategories, recommendPlants, rect } from '../dist/model.mjs';
+import { conditionsFor, dateAt, plantCatalog, plantCategories, matchesPlant, plantingFit, recommendPlants, rect } from '../dist/model.mjs';
 import { plantAtScreen } from '../dist/plot-view.mjs';
 import { hasGardenRoom, preparePlot } from '../dist/plot-model.mjs';
 import { readFile } from 'node:fs/promises';
@@ -80,10 +80,41 @@ test('all garden categories have viable entries and tree options use canopy spre
   assert.ok(plantCatalog.birch.spread > plantCatalog.calendula.pot * 4);
 });
 
+test('plant search matches common, plural and alternate names without needing a positive planting score', () => {
+  for (const [query, id] of [
+    ['tomatoes', 'tomato'], ['bell sweet', 'pepper'], ['courgettes', 'zucchini'],
+    ['MOPHEAD', 'hydrangea'], ['BLÅBÄR', 'blueberry'], ['potatoes', 'potato'],
+  ]) {
+    assert.ok(matchesPlant(plantCatalog[id], query), query);
+  }
+  assert.ok(!matchesPlant(plantCatalog.potato, 'tomatoes'));
+  assert.ok(!matchesPlant(plantCatalog.hydrangea, 'imaginary plant'));
+});
+
+test('planting fit responds to the selected date, local climate, sunlight and available space', () => {
+  const summer = dateAt(2026, 6, 21), winter = dateAt(2026, 0, 21);
+  const local = climateWith(13, 24, .24);
+  local.monthlyLows[0] = -8;
+  local.monthlyConditions[0] = { daytime: 0, hotDay: 3, showers: .24 };
+  const fullSun = recommendPlants(openLight, local, summer, { garden: true, width: 10, depth: 10 }).find(({ id }) => id === 'cucumber');
+  const frozen = recommendPlants(openLight, local, winter, { garden: true, width: 10, depth: 10 }).find(({ id }) => id === 'cucumber');
+  const shade = recommendPlants([60, 60], local, summer, { garden: true, width: 10, depth: 10 }).find(({ id }) => id === 'cucumber');
+  const missingWeather = recommendPlants(openLight, null, summer, { garden: true, width: 10, depth: 10 }).find(({ id }) => id === 'cucumber');
+  assert.equal(plantingFit(fullSun, fullSun.options[0], true), 100);
+  assert.equal(plantingFit(frozen, frozen.options[0], true), 0);
+  assert.ok(plantingFit(shade, shade.options[0], true) < 30);
+  assert.equal(plantingFit(fullSun, undefined, true), 0);
+  assert.equal(plantingFit(fullSun, undefined, false), null);
+  assert.equal(missingWeather.seasonFit, null);
+});
+
 test('the date controls precede the plot and balcony placement has no separate planting plan or traffic panel', async () => {
   const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
   assert.ok(html.indexOf('id="date"') < html.indexOf('id="property"'));
   assert.ok(html.indexOf('id="date-range"') < html.indexOf('id="property"'));
+  for (const id of ['balcony-select', 'balcony-name', 'balcony-add', 'balcony-delete', 'plant-search', 'plant-result-count']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing ${id} control`);
+  }
   assert.match(html, /id="facade-map"/);
   assert.match(html, /id="start-state"/);
   assert.match(html, /id="site-study"[^>]*hidden/);

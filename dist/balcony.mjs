@@ -1,5 +1,5 @@
-import { balconyFootprint, buildingFacades, directions, nearestFacade, pointInPolygon } from './model.mjs?v=boundary';
-import { boundsOf } from './plot-model.mjs?v=boundary';
+import { balconyFootprint, buildingFacades, directions, nearestFacade, pointInPolygon } from './model.mjs?v=seasons';
+import { boundsOf } from './plot-model.mjs?v=seasons';
 import { drawStreetLines } from './street-view.mjs?v=facade';
 import { siteStreets } from './streets.mjs?v=facade';
 
@@ -84,6 +84,14 @@ export function mountBalcony({ chooseBuilding, place, resize }) {
       context.strokeStyle = colors[facade.id === preview?.facadeId ? 'plot-select' : 'plot-boundary'];
       context.lineWidth = facade.id === preview?.facadeId ? 5 : held ? 3 : 1.5;
       context.stroke();
+    }
+    for (const other of study.balconies) {
+      if (other.id === study.id || other.buildingId !== building.id) continue;
+      const marker = balconyFootprint(building, other.space, other.placement);
+      if (!marker) continue;
+      context.beginPath(); path(context, marker.corners, project);
+      context.fillStyle = colors['plot-text-halo']; context.fill();
+      context.strokeStyle = colors['plot-muted']; context.lineWidth = 1.8; context.stroke();
     }
     const footprint = balconyFootprint(building, study.space, preview ?? study.placement);
     if (footprint) {
@@ -179,26 +187,31 @@ export function mountBalcony({ chooseBuilding, place, resize }) {
   new ResizeObserver(queue).observe(canvas);
   return {
     update(next) {
-      study = next;
-      building = next.buildings.find(({ id }) => id === next.buildingId);
+      if (held && study?.id !== next.selected.id) {
+        held = null;
+        preview = null;
+        canvas.classList.remove('dragging');
+      }
+      study = { ...next, ...next.selected };
+      building = study.buildings.find(({ id }) => id === study.buildingId);
       facades = buildingFacades(building);
       $('facade-editor').hidden = !building;
       $('balcony-unmapped').hidden = Boolean(building);
       if (!building) { view = null; return; }
       buildingInput.replaceChildren(...next.buildings.map(({ id, label }) => new Option(label, id)));
       buildingInput.value = building.id;
-      sideInput.replaceChildren(new Option('Choose a side', ''), ...facades.filter(({ length }) => length >= next.space.width).map((facade) =>
+      sideInput.replaceChildren(new Option('Choose a side', ''), ...facades.filter(({ length }) => length >= study.space.width).map((facade) =>
         new Option(`${facadeDirection(facade)}${facade.courtyard ? ' courtyard' : ''} wall (${meters.format(facade.length)} m)`, facade.id)));
-      const footprint = balconyFootprint(building, next.space, next.placement);
+      const footprint = balconyFootprint(building, study.space, study.placement);
       sideInput.value = footprint?.facade.id ?? '';
       offsetInput.disabled = !footprint;
-      offsetInput.value = footprint ? Math.round(next.placement.offset * 100) : 50;
-      for (const [key, id] of Object.entries(fields)) $(id).value = key === 'cover' ? Number(next.space[key]) : next.space[key] ?? '';
+      offsetInput.value = footprint ? Math.round(study.placement.offset * 100) : 50;
+      for (const [key, id] of Object.entries(fields)) $(id).value = key === 'cover' ? Number(study.space[key]) : study.space[key] ?? '';
       $('facade-remove').hidden = !footprint;
-      $('facade-status').textContent = footprint ? `${facadeDirection(footprint.facade)}-facing balcony placed.${next.space.floor == null ? ' Enter the floor to calculate sunlight.' : ''}`
-        : facades.some(({ length }) => length >= next.space.width) ? 'No balcony placed. Drag it to a wall or choose a side.'
+      $('facade-status').textContent = footprint ? `${facadeDirection(footprint.facade)}-facing balcony placed.${study.space.floor == null ? ' Enter the floor to calculate sunlight.' : ''}`
+        : facades.some(({ length }) => length >= study.space.width) ? 'No balcony placed. Drag it to a wall or choose a side.'
         : 'No wall is wide enough for this balcony width. Check the dimensions.';
-      canvas.setAttribute('aria-label', `${building.label}, north-up footprint. ${$('facade-status').textContent}`);
+      canvas.setAttribute('aria-label', `${building.label}, north-up footprint for ${study.name}. ${$('facade-status').textContent}`);
       queue();
     },
   };

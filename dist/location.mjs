@@ -1,4 +1,4 @@
-import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=boundary';
+import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=seasons';
 import { projectFromSite } from './streets.mjs?v=facade';
 import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=boundary';
 

@@ -1,22 +1,23 @@
 import {
   addDays, balconyFootprint, clamp, clockText, conditionsFor, dateAt, dateKey, defaultSpace, lightClass,
-  lightText, recommendPlants, spaceGeometry, studyDay, sunPosition,
-} from './model.mjs?v=boundary';
+  lightText, matchesPlant, plantingFit, recommendPlants, spaceGeometry, studyDay, sunPosition,
+} from './model.mjs?v=seasons';
 import { enrichLocation, searchAddress } from './location.mjs?v=boundary';
 import { paintScene, paintSunChart } from './scene.mjs?v=facade';
-import { mountPlot } from './plot.mjs?v=boundary';
+import { mountPlot } from './plot.mjs?v=seasons';
 import { mountNeighborhood } from './neighborhood.mjs?v=facade';
-import { facadeDirection, mountBalcony } from './balcony.mjs?v=facade';
-import { hasPlantPortrait, plantPortrait } from './plant-visual.mjs?v=facade';
-import { boundsOf, hasGardenRoom } from './plot-model.mjs?v=boundary';
+import { facadeDirection, mountBalcony } from './balcony.mjs?v=seasons';
+import { footprintSignature, newBalcony, restoreBalconies } from './balcony-model.mjs?v=seasons';
+import { hasPlantPortrait, plantPortrait } from './plant-visual.mjs?v=seasons';
+import { boundsOf, hasGardenRoom } from './plot-model.mjs?v=seasons';
 
 const $ = (id) => document.getElementById(id);
 const select = (query) => [...document.querySelectorAll(query)];
 const now = new Date();
 const state = {
-  site: null, models: [], buildingId: null, placement: null, space: { ...defaultSpace },
+  site: null, models: [], balconies: [], balconyId: null,
   date: dateAt(now.getFullYear(), now.getMonth(), now.getDate()), minute: 840,
-  period: 'month', preferredDay: now.getDate(), zoom: 1, top: false, customDate: false, filter: 'all',
+  period: 'month', preferredDay: now.getDate(), zoom: 1, top: false, customDate: false, filter: 'all', query: '',
 };
 let geometry, daily, garden;
 let timer = null, lookup = 0, pendingFrame = 0;
@@ -91,22 +92,38 @@ function formatSite() {
   $('site-title').textContent = site.name;
   $('site-subtitle').textContent = [site.subtitle, site.locator].filter(Boolean).join(' / ');
   $('timezone').textContent = site.timezoneSource === 'fallback' ? 'UTC (local timezone unavailable)' : site.timezone.replaceAll('_', ' ');
-  $('show-balcony').lastChild.textContent = state.placement ? ' Edit balcony position' : ' Place balcony';
+  $('show-balcony').lastChild.textContent = state.balconies.some(({ placement }) => placement) ? ' Manage balconies' : ' Place balcony';
   $('source-note').lastElementChild.textContent = geometry
     ? `${geometry.host.label}. Clear-sky estimates use modeled building heights and 3 m per floor.` : '';
   $('map-detail').textContent = 'Building footprints & shadows';
-  $('orientation').textContent = geometry ? `${facadeDirection(geometry.facade)}-facing balcony · Floor ${state.space.floor}` : '';
+  $('orientation').textContent = geometry ? `${activeBalcony().name} · ${facadeDirection(geometry.facade)}-facing · Floor ${activeBalcony().space.floor}` : '';
 }
 function candidates() {
   return state.models.filter(({ canHaveBalcony }) => canHaveBalcony);
 }
+function activeBalcony() {
+  return state.balconies.find(({ id }) => id === state.balconyId);
+}
 function modeledSite() {
-  return { ...state.site, buildings: state.models.map((building) => ({ ...building, host: building.id === state.buildingId })) };
+  const { buildingId } = activeBalcony();
+  return { ...state.site, buildings: state.models.map((building) => ({ ...building, host: building.id === buildingId })) };
+}
+function renderBalconySelector() {
+  const control = $('balcony-select');
+  control.replaceChildren(...state.balconies.map(({ id, name, placement, space }) => {
+    const status = !placement ? ' · Unplaced' : space.floor == null ? ' · Floor needed' : ` · Floor ${space.floor}`;
+    return new Option(name + status, id);
+  }));
+  control.value = state.balconyId;
+  $('balcony-name').value = activeBalcony().name;
+  $('balcony-delete').hidden = state.balconies.length < 2;
 }
 function calculateStudy() {
   if (!state.site) return;
-  geometry = spaceGeometry(state.models, state.space, state.placement);
-  daily = studyDay(state.date, modeledSite(), state.space, geometry);
+  const selected = activeBalcony();
+  geometry = spaceGeometry(state.models, selected.space, selected.placement);
+  daily = studyDay(state.date, modeledSite(), selected.space, geometry);
+  renderBalconySelector();
   formatSite();
   updateCalendar();
   $('balcony-study').hidden = !geometry;
@@ -118,7 +135,7 @@ function calculateStudy() {
     chart.setAttribute('aria-label', `Solar elevation on ${dateFormatter.format(state.date)}. Estimated direct light at the balcony center: ${duration(daily.totals[0])}.`);
   }
   property.update({ ...state, daily });
-  balcony.update({ ...state, buildings: candidates() });
+  balcony.update({ site: state.site, selected, balconies: state.balconies, buildings: candidates() });
   neighborhood.update(state.site);
   requestScene();
 }
@@ -137,7 +154,7 @@ function renderScene() {
   const angle = solar && `${Math.round(solar.elevation)}° elev. / ${Math.round(solar.azimuth) % 360}° az.`;
   $('position').textContent = angle || 'Skipped by clock change';
   scene.setAttribute('aria-label', `Selected balcony in the ${state.top ? 'overhead' : 'isometric'} site estimate at ${time}. ${angle || 'Skipped local time'}.`);
-  const rendering = paintScene(scene, { ...state, site: modeledSite(), geometry, solar });
+  const rendering = paintScene(scene, { ...state, site: modeledSite(), space: activeBalcony().space, geometry, solar });
   if (rendering) {
     const { pixelsPerMeter } = rendering;
     const distance = pixelsPerMeter < 3 ? 20 : pixelsPerMeter > 13 ? 5 : 10;
@@ -152,31 +169,39 @@ function requestScene() {
 
 function renderPlants() {
   if (!state.site) return;
-  for (const control of filterButtons) control.setAttribute('aria-pressed', String(control.dataset.filter === state.filter));
+  const searching = Boolean(state.query);
+  for (const control of filterButtons) {
+    control.setAttribute('aria-pressed', String(control.dataset.filter === state.filter));
+    if (control.dataset.filter === 'all') control.textContent = searching ? 'All results' : 'Best matches';
+  }
   const { nights, daytime } = conditionsFor(state.site.climate, state.date);
   const temperature = (value) => `${Math.round(value)} °C`;
   const weather = [nights != null ? `cool nights ${temperature(nights)}` : '', daytime != null ? `typical days ${temperature(daytime)}` : ''].filter(Boolean).join(', ');
   const context = weather ? `Local temperature history: ${weather}.` : 'Temperature history is unavailable.';
   $('plant-context').textContent = `${dateFormatter.format(state.date)}. ${context}`;
-  if (!garden?.exposure && state.filter === 'all') {
+  const bestOnly = !searching && state.filter === 'all';
+  const exposureReady = Boolean(garden?.exposure);
+  if (!exposureReady && bestOnly) {
     $('plant-list').replaceChildren(el('p', 'plant-empty', 'Calculating garden sunlight…'));
+    $('plant-result-count').textContent = '';
     return;
   }
   const cells = garden?.exposure?.cells ?? [];
   const bounds = garden?.plot.bounds;
-  const plants = recommendPlants([0, ...cells.map(({ minutes }) => minutes)], state.site.climate, state.date, {
+  const plants = garden?.plants ?? recommendPlants([0, ...cells.map(({ minutes }) => minutes)], state.site.climate, state.date, {
     width: bounds ? bounds.maxX - bounds.minX : 0, depth: bounds ? bounds.maxY - bounds.minY : 0, garden: true,
   });
-  const candidates = plants.flatMap((plant) => {
-    const categoryMatches = plant.category === state.filter || state.filter === 'tree' && plant.kind === 'tree';
-    if (state.filter === 'all' ? !plant.suitable : !categoryMatches) return [];
-    const spot = plant.options.find(({ index, penalty }) => penalty <= .25
-      && hasGardenRoom(garden.plot, cells[index].x, cells[index].y, plant.spread ?? plant.pot));
-    if (state.filter === 'all' && !spot) return [];
-    return [{ plant, spot }];
-  });
-  const chosen = state.filter === 'all' ? candidates.slice(0, 6) : candidates;
-  $('plant-list').replaceChildren(...chosen.map(({ plant, spot }) => {
+  if (garden) garden.plants = plants;
+  const results = plants.flatMap((plant) => {
+    const categoryMatches = state.filter === 'all' || plant.category === state.filter || state.filter === 'tree' && plant.kind === 'tree';
+    if (!categoryMatches || !matchesPlant(plant, state.query) || bestOnly && !plant.suitable) return [];
+    const spot = plant.options.find(({ index }) => hasGardenRoom(garden.plot, cells[index].x, cells[index].y, plant.spread ?? plant.pot));
+    if (bestOnly && (!spot || spot.penalty > .25)) return [];
+    return [{ plant, spot, score: plantingFit(plant, spot, exposureReady) }];
+  }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+  const chosen = bestOnly ? results.slice(0, 6) : results;
+  $('plant-result-count').textContent = searching ? `${chosen.length} plant ${chosen.length === 1 ? 'result' : 'results'}` : '';
+  $('plant-list').replaceChildren(...chosen.map(({ plant, spot, score }) => {
     const article = el('article', 'plant');
     const picture = el('div', `plant-pic${hasPlantPortrait(plant.id) ? '' : ' cutout'}`);
     const img = document.createElement('img');
@@ -186,8 +211,18 @@ function renderPlants() {
     picture.append(img);
     const body = el('div', 'plant-body');
     body.append(el('h3', '', plant.name), el('p', 'plant-light', lightText[plant.type]));
-    const light = spot ? `${duration(Math.round(spot.hours * 60))} of direct sun at a suitable spot.`
-      : garden?.exposure ? 'No matching spot found on the current plot.' : 'Sunlight analysis pending.';
+    if (score !== null) {
+      const label = plant.seasonFit == null && spot ? 'light fit' : 'planting fit';
+      const metric = el('p', 'plant-fit', `${score}% ${label}`);
+      const meter = document.createElement('meter');
+      meter.min = 0; meter.max = 100; meter.value = score;
+      meter.low = 45; meter.high = 70; meter.optimum = 100;
+      meter.setAttribute('aria-hidden', 'true');
+      metric.append(meter);
+      body.append(metric);
+    } else body.append(el('p', 'plant-fit-note', 'Calculating planting fit…'));
+    const light = spot ? `${duration(Math.round(spot.hours * 60))} of direct sun at the best available spot.`
+      : exposureReady ? 'No open spot has enough planting space.' : 'Sunlight analysis pending.';
     body.append(el('p', 'plant-copy', `${light} ${plant.note}`));
     const footer = el('div', 'plant-tail');
     if (plant.spread) footer.append(el('p', 'plant-light', `Modeled mature spread ${plant.spread} m`));
@@ -199,8 +234,9 @@ function renderPlants() {
     article.append(picture, body);
     return article;
   }));
-  if (!chosen.length) $('plant-list').append(el('p', 'plant-empty',
-    'No catalog plants match the light and local conditions for this date. Browse a category or change the study date.'));
+  if (!chosen.length) $('plant-list').append(el('p', 'plant-empty', searching
+    ? `No catalog results for “${state.query}”. Try a common name or select All results.`
+    : 'No catalog plants match the light and local conditions for this date. Search the catalog, browse a category, or change the study date.'));
 }
 
 function setSearchStatus(message, invalid = false) {
@@ -212,33 +248,56 @@ function searchBusy(busy, label = 'Looking up…') {
   $('analyze').disabled = busy;
   $('analyze').textContent = busy ? label : 'Analyze location';
 }
-function balconyKey() {
-  return `sunshader.balcony.v1.${state.site.lat.toFixed(5)},${state.site.lon.toFixed(5)}`;
+function balconyKey(version) {
+  return `sunshader.balcony.${version}.${state.site.lat.toFixed(5)},${state.site.lon.toFixed(5)}`;
 }
-const footprintSignature = (building) => JSON.stringify([building.polygon, building.holes]);
-function rememberBalcony() {
-  const building = candidates().find(({ id }) => id === state.buildingId);
+function rememberBalconies() {
   try {
-    localStorage.setItem(balconyKey(), JSON.stringify({ space: state.space, buildingId: state.buildingId,
-      placement: state.placement, footprint: building ? footprintSignature(building) : null }));
-  } catch { /* The balcony remains available during the current visit. */ }
+    localStorage.setItem(balconyKey('v2'), JSON.stringify({ balconies: state.balconies, balconyId: state.balconyId }));
+  } catch { /* Changes remain available for the current visit. */ }
 }
-function restoreBalcony() {
+function loadBalconies() {
+  let saved, legacy;
   try {
-    const saved = JSON.parse(localStorage.getItem(balconyKey()));
-    const building = candidates().find(({ id }) => id === saved?.buildingId);
-    const space = saved?.space;
-    if (!building || !space || !Number.isFinite(space.width) || space.width < .6 || space.width > 30
-      || !Number.isFinite(space.depth) || space.depth < .4 || space.depth > 12
-      || space.floor !== null && (!Number.isInteger(space.floor) || space.floor < 0 || space.floor > 90)) return;
-    state.space = { floor: space.floor, width: space.width, depth: space.depth, cover: Boolean(space.cover) };
-    state.buildingId = building.id;
-    if (saved.footprint === footprintSignature(building) && balconyFootprint(building, state.space, saved.placement)) state.placement = saved.placement;
-  } catch { /* An unsaved balcony starts with no placement. */ }
+    saved = JSON.parse(localStorage.getItem(balconyKey('v2')));
+    if (!saved) legacy = JSON.parse(localStorage.getItem(balconyKey('v1')));
+  } catch { /* A missing record starts with an empty balcony. */ }
+  Object.assign(state, restoreBalconies(saved, legacy, candidates()));
 }
+function balconyChanged() {
+  rememberBalconies();
+  calculateStudy();
+}
+$('balcony-select').addEventListener('change', (event) => {
+  if (!state.balconies.some(({ id }) => id === event.target.value)) return;
+  state.balconyId = event.target.value;
+  balconyChanged();
+});
+$('balcony-add').addEventListener('click', () => {
+  const record = newBalcony(candidates(), state.balconies);
+  state.balconies.push(record);
+  state.balconyId = record.id;
+  balconyChanged();
+  $('balcony-name').focus();
+  $('balcony-name').select();
+});
+$('balcony-name').addEventListener('change', (event) => {
+  const name = event.target.value.trim();
+  if (name) activeBalcony().name = name;
+  balconyChanged();
+});
+$('balcony-delete').addEventListener('click', () => {
+  if (state.balconies.length < 2) return;
+  const index = state.balconies.findIndex(({ id }) => id === state.balconyId);
+  state.balconies.splice(index, 1);
+  state.balconyId = state.balconies[Math.min(index, state.balconies.length - 1)].id;
+  balconyChanged();
+  $('balcony-select').focus();
+});
 function changeSite(site) {
   stopTime();
-  Object.assign(state, { site, models: [], buildingId: null, placement: null, space: { ...defaultSpace }, zoom: 1, filter: 'all' });
+  Object.assign(state, { site, models: [], balconies: [], balconyId: null, zoom: 1, filter: 'all', query: '' });
+  $('plant-search').value = '';
   garden = null;
   if (!state.customDate) {
     const parts = new Intl.DateTimeFormat('en-GB', { timeZone: site.timezone, day: 'numeric', month: 'numeric', year: 'numeric' })
@@ -250,10 +309,9 @@ function changeSite(site) {
   $('start-state').hidden = true;
   $('site-study').hidden = false;
   $('plants').hidden = false;
-  property.update({ ...state, daily: studyDay(state.date, site, state.space, null) });
+  property.update({ ...state, daily: studyDay(state.date, site, defaultSpace, null) });
   state.models = property.buildings();
-  state.buildingId = (candidates().find(({ host }) => host) ?? candidates()[0])?.id ?? null;
-  restoreBalcony();
+  loadBalconies();
   calculateStudy();
 }
 async function loadSite(match, job) {
@@ -370,6 +428,12 @@ for (const control of periodButtons) control.addEventListener('click', () => {
   state.preferredDay = state.date.getUTCDate();
   updateCalendar();
 });
+$('plant-search').addEventListener('input', (event) => {
+  const query = event.target.value.trim();
+  if (!state.query || !query) state.filter = 'all';
+  state.query = query;
+  renderPlants();
+});
 for (const control of filterButtons) control.addEventListener('click', () => {
   state.filter = control.dataset.filter;
   renderPlants();
@@ -401,22 +465,21 @@ resize.observe(chart);
 const neighborhood = mountNeighborhood();
 const balcony = mountBalcony({
   chooseBuilding(id) {
-    state.buildingId = id;
-    state.placement = null;
-    rememberBalcony();
-    calculateStudy();
+    const building = candidates().find((item) => item.id === id);
+    if (!building) return;
+    Object.assign(activeBalcony(), { buildingId: id, footprint: footprintSignature(building), placement: null });
+    balconyChanged();
   },
   place(placement) {
-    state.placement = placement;
-    rememberBalcony();
-    calculateStudy();
+    activeBalcony().placement = placement;
+    balconyChanged();
   },
   resize(key, value) {
-    state.space[key] = value;
-    const building = candidates().find(({ id }) => id === state.buildingId);
-    if (state.placement && !balconyFootprint(building, state.space, state.placement)) state.placement = null;
-    rememberBalcony();
-    calculateStudy();
+    const record = activeBalcony();
+    record.space[key] = value;
+    const building = candidates().find(({ id }) => id === record.buildingId);
+    if (record.placement && !balconyFootprint(building, record.space, record.placement)) record.placement = null;
+    balconyChanged();
   },
 });
 const property = mountPlot({
@@ -433,15 +496,8 @@ const property = mountPlot({
     renderPlants();
   },
   onBuildings(models) {
-    const old = state.models.find(({ id }) => id === state.buildingId);
     state.models = models;
-    const eligible = candidates();
-    const building = eligible.find(({ id }) => id === state.buildingId);
-    if (!building) {
-      state.buildingId = (eligible.find(({ host }) => host) ?? eligible[0])?.id ?? null;
-      state.placement = null;
-    } else if (old && footprintSignature(old) !== footprintSignature(building)) state.placement = null;
-    rememberBalcony();
-    calculateStudy();
+    Object.assign(state, restoreBalconies(state, null, candidates()));
+    balconyChanged();
   },
 });

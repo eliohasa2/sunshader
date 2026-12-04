@@ -1,4 +1,4 @@
-import { bearingVector, clamp, dayClock, distanceToPolygon, distanceToRing, dot, pointInPolygon, radians, rect, sunPosition } from './model.mjs?v=boundary';
+import { bearingVector, clamp, dayClock, distanceToPolygon, distanceToRing, dot, pointInPolygon, radians, rect, sunPosition } from './model.mjs?v=seasons';
 import { streetStyles } from './streets.mjs?v=facade';
 
 export const featureTypes = {
