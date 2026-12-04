@@ -1,9 +1,10 @@
-import { balconyFootprint, defaultSpace } from './model.mjs?v=seasons';
+import { balconyFootprint, defaultSpace, spaceGeometry } from './model.mjs?v=seasons';
 
 export const footprintSignature = (building) => building ? JSON.stringify([building.polygon, building.holes]) : null;
 
 function addressBuilding(buildings) {
-  return buildings.find(({ host }) => host) ?? buildings[0];
+  const visible = buildings.filter(({ visible }) => visible !== false);
+  return visible.find(({ host }) => host) ?? visible[0];
 }
 
 export function newBalcony(buildings, balconies = [], id = crypto.randomUUID()) {
@@ -40,4 +41,32 @@ export function restoreBalconies(saved, legacy, buildings) {
   if (!balconies.length) balconies.push(newBalcony(buildings));
   const balconyId = balconies.some(({ id }) => id === saved?.balconyId) ? saved.balconyId : balconies[0].id;
   return { balconies, balconyId };
+}
+
+export function propertyBalconies(balconies, buildings) {
+  return balconies.flatMap((record) => {
+    const { id, name, buildingId, space, placement } = record;
+    const footprint = spaceGeometry(buildings, space, placement)
+      ?? balconyFootprint(buildings.find((building) => building.id === buildingId), space, placement);
+    return footprint ? [{ id, name, space, ...footprint, height: footprint.height ?? null }] : [];
+  });
+}
+
+export function balconySolids(balconies) {
+  return balconies.flatMap(({ id, corners, height, space }) => {
+    if (height == null) return [];
+    const slab = { balconyId: id, points: corners, minHeight: height - .18, height };
+    if (!space.cover) return [slab];
+    return [slab, { balconyId: id, points: corners, minHeight: height + 2.85, height: height + 3.03 }];
+  });
+}
+
+export function balconyRoofHeights(balconies) {
+  const heights = new Map();
+  for (const { host, height } of balconies) {
+    if (height == null) continue;
+    const required = height + 2.7;
+    if (required > (heights.get(host.id) ?? host.height)) heights.set(host.id, required);
+  }
+  return Object.fromEntries(heights);
 }

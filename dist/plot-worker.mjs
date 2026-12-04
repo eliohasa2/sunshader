@@ -1,4 +1,4 @@
-import { calculateExposure } from './plot-model.mjs?v=seasons';
+import { calculateExposure } from './plot-model.mjs?v=property-context';
 
 self.onmessage = ({ data: { id, plot, date, site } }) => {
   try {

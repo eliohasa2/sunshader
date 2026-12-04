@@ -112,10 +112,14 @@ test('the date controls precede the plot and balcony placement has no separate p
   const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
   assert.ok(html.indexOf('id="date"') < html.indexOf('id="property"'));
   assert.ok(html.indexOf('id="date-range"') < html.indexOf('id="property"'));
-  for (const id of ['balcony-select', 'balcony-name', 'balcony-add', 'balcony-delete', 'plant-search', 'plant-result-count']) {
+  for (const id of ['balcony-select', 'balcony-name', 'plot-add-balcony', 'balcony-delete', 'plant-search', 'plant-result-count']) {
     assert.ok(html.includes(`id="${id}"`), `Missing ${id} control`);
   }
-  assert.match(html, /id="facade-map"/);
+  assert.ok(html.indexOf('id="property"') < html.indexOf('id="plot-balcony-editor"'));
+  for (const id of ['plot-manual', 'plot-mapped', 'plot-adjust-boundary', 'plot-feature-place', 'plot-street-layer']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing ${id} control`);
+  }
+  assert.doesNotMatch(html, /id="(?:facade-map|balcony-study|street-canvas|streets)"/);
   assert.match(html, /id="start-state"/);
   assert.match(html, /id="site-study"[^>]*hidden/);
   assert.match(html, /id="plot-street-layer"/);

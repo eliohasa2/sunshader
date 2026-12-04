@@ -230,10 +230,11 @@ test('climate summaries represent multiple winters and decline sparse historical
 });
 
 test('missing tiles and an incomplete Overpass instance fall back to another provider without losing climate', async (t) => {
-  const called = [];
+  const calls = [];
+  let streetsRecovered = false;
   const request = t.mock.method(globalThis, 'fetch', async (input) => {
     const url = new URL(input);
-    called.push(url.host);
+    calls.push(url);
     if (url.host === 'archive-api.open-meteo.com') {
       assert.equal(url.searchParams.get('timezone'), 'auto');
       assert.equal(url.searchParams.get('daily'), 'temperature_2m_min,temperature_2m_max,precipitation_sum');
@@ -247,6 +248,13 @@ test('missing tiles and an incomplete Overpass instance fall back to another pro
     assert.match(url.searchParams.get('data'), /around:\d+,59\.32747,18\.05415/);
     if (url.host === 'overpass-api.de') return json({ elements: [], remark: 'runtime error: query timed out' });
     assert.equal(url.host, 'overpass.private.coffee');
+    if (url.searchParams.get('data').includes('["highway"]')) {
+      if (!streetsRecovered) return json({}, 503);
+      const { lat, lon } = stockholmCityHall;
+      return json({ elements: [
+        { type: 'way', tags: { highway: 'residential', name: 'Museum Road' }, geometry: [{ lat: lat + .00019, lon: lon - .0003 }, { lat: lat + .00019, lon: lon + .0003 }] },
+      ] });
+    }
     return json({ elements: [osmBuilding(stockholmCityHall, 10501, -10, -9, 20, 18, { 'building:levels': '4' })] });
   });
   const result = await enrichLocation(stockholmCityHall);
@@ -258,10 +266,20 @@ test('missing tiles and an incomplete Overpass instance fall back to another pro
   assert.equal(result.timezone, 'Europe/Stockholm');
   assert.equal(result.elevation, 22);
   assert.equal(result.climate.annualLow, -15);
-  assert.deepEqual(called.filter((host) => host.includes('overpass')), ['overpass-api.de', 'overpass.private.coffee']);
+  for (const tag of ['building', 'highway']) {
+    assert.deepEqual(calls.filter((url) => url.searchParams.get('data')?.includes(`["${tag}"]`)).map(({ host }) => host),
+      ['overpass-api.de', 'overpass.private.coffee']);
+  }
   assert.equal(result.streetsUnavailable, true);
   const count = request.mock.callCount();
-  assert.equal((await enrichLocation(stockholmCityHall)).buildings[0].id, 10501);
+  streetsRecovered = true;
+  const recovered = await enrichLocation(stockholmCityHall);
+  assert.equal(recovered.buildings[0].id, 10501);
+  assert.equal(recovered.streetsUnavailable, false);
+  assert.equal(recovered.streetProvider, 'OpenStreetMap via Overpass');
+  assert.equal(recovered.streets[0].kind, 'minor');
+  assert.equal(recovered.streets[0].labelsOnly, false);
+  assert.deepEqual(nearbyStreetNames(recovered.streets).map(({ name }) => name), ['Museum Road']);
   assert.ok(request.mock.callCount() > count, 'a location without street data should be retryable');
 });
 

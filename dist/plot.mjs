@@ -1,8 +1,8 @@
-import { clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=seasons';
-import { areaOf, boundsOf, calculateExposure, centerOf, featureTypes, geometryOf, restorePlot,
-  hasGardenRoom, litAt, outlineIssue, preparePlot, rayFor, sampleInterval, zoneCells } from './plot-model.mjs?v=seasons';
-import { paintPlot, plantAtScreen } from './plot-view.mjs?v=seasons';
-import { siteStreets } from './streets.mjs?v=facade';
+import { balconyFootprint, buildingFacades, nearestFacade, clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=seasons';
+import { areaOf, boundsOf, calculateExposure, centerOf, estimatedBoundary, featureTypes, geometryOf, restorePlot,
+  hasGardenRoom, litAt, outlineIssue, preparePlot, rayFor, sampleInterval, zoneCells } from './plot-model.mjs?v=property-context';
+import { paintPlot, plantAtScreen } from './plot-view.mjs?v=property-context';
+import { siteStreets } from './streets.mjs?v=property-context';
 import { bindPlantDrag } from './plant-visual.mjs?v=seasons';
 
 const $ = (id) => document.getElementById(id);
@@ -55,7 +55,7 @@ function loadPlot(site) {
   return restorePlot(site);
 }
 
-export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBuildings }) {
+export function mountPlot({ changeDate, changeTime, toggleTime, editBalcony, placeBalcony, onExposure, onBuildings }) {
   const canvas = $('plot-canvas');
   const map = $('plot-map');
   const featureDialog = $('plot-feature-dialog');
@@ -63,9 +63,10 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
   const presets = [...document.querySelectorAll('[data-plot-date]')];
   const viewButtons = [...document.querySelectorAll('[data-plot-view]')];
   const editorType = $('plot-feature-type');
-  const state = { mode: 'sun', pan: [0, 0], zoom: 1, angle: -.22, selected: null, operation: null, inspection: null };
+  const state = { mode: 'sun', pan: [0, 0], zoom: 1, angle: -.22, selected: null, operation: null, inspection: null, balconyEditing: false };
   let study, plot, prepared, exposure, currentKey, painterView, pointer, editor, worker, removed, lastSolar, lastMinute = 840;
   let requestID = 0, pending = 0, loaded = false, exposureError = false;
+  let deckSolids = [], balconyRoofs = {}, balconyKey = '';
   const feature = () => plot.features.find(({ id }) => id === state.selected);
   const status = (text) => { $('plot-message').textContent = text; };
   const featureBounds = (item) => boundsOf(geometryOf(item));
@@ -77,7 +78,11 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
       pending = 0;
       painterView = paintPlot(canvas, { plot: prepared, mode: state.mode, selected: state.selected, exposure, solar: lastSolar,
         inspection: state.inspection, draft: state.operation?.points ?? [], dragging: pointer?.preview, redraw: queuePaint, angle: state.angle, pan: state.pan, zoom: state.zoom,
-        streets: $('plot-street-layer').checked ? siteStreets(study.site) : [] });
+        streets: $('plot-street-layer').checked ? siteStreets(study.site) : [],
+        balconies: study.plotBalconies, activeBalconyId: study.balconyId,
+        balconyGuide: state.balconyEditing && study.balconyBuilding
+          ? { record: study.selectedBalcony, building: study.balconyBuilding, placement: pointer?.balconyPreview } : null,
+        closeDraft: Boolean(state.operation?.adjusting) });
       if (!painterView) return;
       const { scale, s, c, top } = painterView;
       const distance = scale > 28 ? 2 : scale > 8 ? 5 : scale > 4 ? 10 : scale > 2 ? 20 : 50;
@@ -111,12 +116,16 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     $('plot-mode-bar').hidden = !active;
     $('plot-finish').hidden = !active?.points;
     $('plot-finish').disabled = Boolean(active?.points && active.points.length < 3);
-    $('plot-undo').hidden = !active?.points?.length;
+    $('plot-undo').hidden = !active?.points?.length || active.adjusting;
     if (!active) return;
     $('plot-mode-instruction').textContent = active.kind === 'move' ? `Click the new center of ${active.item.label}.`
-      : active.kind === 'plant' ? `Click open ground for ${active.plant.name}.` : `Click perimeter corners in order. ${active.points.length} placed.`;
+      : active.kind === 'plant' ? `Click open ground for ${active.plant.name}.`
+      : active.kind === 'place-feature' ? `Click on the map to place ${active.item.label}.`
+      : active.adjusting ? 'Drag the corners into position, then finish the outline.'
+      : `Click perimeter corners in order. ${active.points.length} placed.`;
   }
   function startOperation(operation) {
+    showBalconyEditor(false);
     state.operation = { ...operation, previousMode: state.mode };
     mode('plan', state.mode === '3d');
     syncOperation();
@@ -128,8 +137,45 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
       return true;
     } catch { return false; }
   }
+  const visibleFeature = (feature) => plot.showMapped !== false || feature.source !== 'Mapped footprint';
+  function analysisPlot() {
+    return { ...plot, features: plot.features.filter(visibleFeature), balconySolids: deckSolids, balconyRoofs };
+  }
+  function showBalconyEditor(open) {
+    state.balconyEditing = open;
+    $('plot-balcony-editor').hidden = !open;
+    queuePaint();
+  }
+  $('plot-balcony-done').addEventListener('click', () => showBalconyEditor(false));
+  function syncManual() {
+    $('plot-manual').setAttribute('aria-pressed', String(Boolean(plot.manual)));
+    $('plot-manual-tools').hidden = !plot.manual;
+    $('plot-mapped').checked = plot.showMapped !== false;
+  }
+  $('plot-manual').addEventListener('click', () => {
+    plot.manual = !plot.manual;
+    save();
+    syncManual();
+  });
+  $('plot-mapped').addEventListener('change', (event) => {
+    plot.showMapped = event.target.checked;
+    state.selected = null;
+    changed(plot.showMapped ? 'Mapped buildings shown.' : 'Manual objects and boundary shown.');
+  });
+  $('plot-adjust-boundary').addEventListener('click', () => {
+    startOperation({ kind: 'boundary', points: plot.boundary.map(([x, y]) => [x, y]), adjusting: true });
+  });
+  $('plot-draw-boundary').addEventListener('click', () => startOperation({ kind: 'boundary', points: [] }));
+  function streetControls() {
+    const site = study.site;
+    const show = $('plot-street-layer').checked && (site.streetsUnavailable || site.streetsPartial);
+    $('plot-street-status').hidden = !show;
+    $('street-retry').hidden = !show;
+    $('street-source').textContent = show
+      ? site.streetsUnavailable ? 'Street data is temporarily unavailable.' : 'Some street data is missing.' : '';
+  }
   function changed(message) {
-    prepared = preparePlot(plot);
+    prepared = preparePlot(analysisPlot());
     currentKey = null;
     state.inspection = null;
     let detail = message;
@@ -160,7 +206,8 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
       : exposure ? `${number.format(exposure.step)} m grid · ${sampleInterval}-minute intervals`
       : exposureError ? 'Could not calculate direct sun' : 'Calculating direct sun…';
     updateReading();
-    canvas.setAttribute('aria-label', `${$('plot-view-title').textContent}. ${toArea(areaOf(shape))}. ${plot.features.length} site features.`);
+    const count = study.plotBalconies?.length ?? 0;
+    canvas.setAttribute('aria-label', `${$('plot-view-title').textContent}. ${toArea(areaOf(shape))}. ${prepared.features.length} site features. ${count} placed ${count === 1 ? 'balcony' : 'balconies'}.`);
   }
   function updateReading() {
     const point = state.inspection;
@@ -202,9 +249,10 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     showDetails();
     const site = { lat: study.site.lat, lon: study.site.lon, timezone: study.site.timezone };
     const date = study.date;
+    const snapshot = analysisPlot();
     const fallback = () => {
       if (generation !== requestID) return;
-      try { scheduleResult(calculateExposure(plot, date, site), generation); }
+      try { scheduleResult(calculateExposure(snapshot, date, site), generation); }
       catch {
         exposureError = true;
         summary();
@@ -215,13 +263,13 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     if (typeof Worker === 'function') {
       worker?.terminate();
       try {
-        worker = new Worker(new URL('./plot-worker.mjs?v=seasons', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./plot-worker.mjs?v=property-context', import.meta.url), { type: 'module' });
         worker.onmessage = ({ data }) => {
           if (data.error) fallback();
           else scheduleResult(data.result, data.id);
         };
         worker.onerror = fallback;
-        worker.postMessage({ id: generation, plot, date: date.getTime(), site });
+        worker.postMessage({ id: generation, plot: snapshot, date: date.getTime(), site });
         return;
       } catch { /* Some embedded browsers disable module workers. */ }
     }
@@ -237,7 +285,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
   }
   function showDetails() {
     const panel = $('plot-feature-detail');
-    const item = feature();
+    const item = state.selected ? feature() : null;
     const active = panel.contains(document.activeElement) ? document.activeElement?.textContent : null;
     panel.replaceChildren(el('h4', item?.label ?? (state.inspection ? 'Selected spot' : 'Find a planting spot')));
     if (item) {
@@ -329,8 +377,9 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
   function roster() {
     const list = $('plot-feature-list');
     const offset = list.scrollTop, focusId = document.activeElement?.dataset.feature;
-    $('plot-count').textContent = `${plot.features.length} on plan`;
-    list.replaceChildren(...plot.features.map((item) => {
+    const visible = plot.features.filter(visibleFeature);
+    $('plot-count').textContent = `${visible.length} on plan`;
+    list.replaceChildren(...visible.map((item) => {
       const control = el('button'); control.type = 'button'; control.dataset.feature = item.id;
       control.setAttribute('aria-pressed', String(state.selected === item.id));
       const swatch = el('span', null, 'plot-key'); swatch.style.setProperty('--feature-color', `var(--plot-${featureColor[item.kind] ?? item.kind})`);
@@ -340,10 +389,28 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
       control.addEventListener('click', () => selectItem(item.id, true));
       return control;
     }));
-    if (!plot.features.length) list.append(el('p', 'Add buildings, trees or garden zones to this plan.'));
+    if (!visible.length) list.append(el('p', 'Add buildings, trees or garden zones to this plan.'));
     list.scrollTop = offset;
     if (focusId) focusFeature(focusId);
     showDetails();
+  }
+  function balconyRoster() {
+    const list = $('plot-balcony-list');
+    const overlays = study.plotBalconies ?? [];
+    $('plot-balconies').hidden = !overlays.length;
+    const focus = list.contains(document.activeElement) ? document.activeElement?.dataset.balcony : null;
+    list.replaceChildren(...overlays.map(({ id, name, space, minutes }) => {
+      const row = el('button');
+      row.type = 'button';
+      row.dataset.balcony = id;
+      row.setAttribute('aria-label', `Edit ${name} in the balcony study`);
+      const marker = el('span', null, 'plot-key plot-balcony-key');
+      const detail = minutes == null ? 'Set floor' : `Floor ${space.floor} · ${toHours(minutes)} sun`;
+      row.append(marker, el('span', name), el('span', detail));
+      row.addEventListener('click', () => editBalcony(id));
+      return row;
+    }));
+    if (focus) [...list.children].find(({ dataset }) => dataset.balcony === focus)?.focus({ preventScroll: true });
   }
   function selectItem(id, focused = false) {
     state.selected = id;
@@ -381,6 +448,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     $('plot-feature-title').textContent = editor.id ? `Edit ${editor.label}` : 'Add feature';
     $('plot-feature-error').textContent = '';
     setEditorValues(item);
+    $('plot-feature-place').hidden = Boolean(editor.id);
     featureDialog.showModal();
   }
   function draftItem() {
@@ -425,6 +493,12 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     state.selected = id;
     changed(`${index < 0 ? 'Added' : 'Updated'} ${item.label}.`);
     focusFeature(id);
+  });
+  $('plot-feature-place').addEventListener('click', () => {
+    const item = draftItem();
+    if (!item.label || !item.width || !item.depth || !featureDialog.querySelector('form').reportValidity()) return;
+    featureDialog.close();
+    startOperation({ kind: 'place-feature', item });
   });
   $('plot-feature-draw').addEventListener('click', () => {
     const item = draftItem();
@@ -490,13 +564,14 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     if (state.operation) return;
     mode(control.dataset.plotView, state.mode !== control.dataset.plotView && (state.mode === '3d' || control.dataset.plotView === '3d'));
   });
-  $('plot-street-layer').addEventListener('change', queuePaint);
+  $('plot-street-layer').addEventListener('change', () => { streetControls(); queuePaint(); });
   $('plot-zoom-in').addEventListener('click', () => zoom(1.25));
   $('plot-zoom-out').addEventListener('click', () => zoom(.8));
   $('plot-rotate').addEventListener('click', () => { state.angle += Math.PI / 6; queuePaint(); });
   $('plot-reset-view').addEventListener('click', fit);
   canvas.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && state.operation) { cancel(); return; }
+    if (event.key === 'Escape' && state.balconyEditing) { showBalconyEditor(false); return; }
     const directions = { ArrowLeft: [28, 0], ArrowRight: [-28, 0], ArrowUp: [0, 28], ArrowDown: [0, -28] };
     if (event.key in directions) {
       const [x, y] = directions[event.key]; state.pan = [state.pan[0] + x, state.pan[1] + y];
@@ -513,10 +588,11 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     return candidates[0];
   }
   function buildings() {
-    if (!prepared) return [];
-    return prepared.solids.map((item) => ({ id: item.id, label: item.label, polygon: item.points,
-      holes: item.holes, height: item.height, minHeight: item.minHeight, host: item.host,
-      canHaveBalcony: !item.incomplete && (item.kind === 'house' || item.kind === 'garage') }));
+    if (!plot) return [];
+    return plot.features.filter(({ kind, height }) => height > 0 && featureTypes[kind].solid)
+      .map((item) => ({ id: item.id, label: item.label, polygon: geometryOf(item),
+        holes: item.holes ?? [], height: item.height, minHeight: item.minHeight, host: item.host, visible: visibleFeature(item),
+        canHaveBalcony: !item.incomplete && (item.kind === 'house' || item.kind === 'garage') }));
   }
   function placeGardenPlant(plant, x, y) {
     const spread = plant.spread ?? plant.pot;
@@ -567,8 +643,22 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     const at = painterView.unproject(...pixel).map(rounded);
     const operation = state.operation;
     if (operation?.points) {
-      if (operation.points.length < 100) operation.points.push(at);
+      if (!operation.adjusting && operation.points.length < 100) operation.points.push(at);
       syncOperation(); queuePaint(); return;
+    }
+    if (operation?.kind === 'place-feature') {
+      const item = { ...operation.item, id: crypto.randomUUID(), x: at[0], y: at[1], source: 'User-defined feature' };
+      if (!geometryOf(item).every((point) => pointInPolygon(point, plot.boundary))) {
+        $('plot-mode-instruction').textContent = 'Choose a spot where the object fits inside the boundary.';
+        return;
+      }
+      plot.features.push(item);
+      state.selected = item.id;
+      state.operation = null;
+      syncOperation();
+      mode(operation.previousMode);
+      changed(`Placed ${item.label}.`);
+      return;
     }
     if (operation?.kind === 'plant') { placeGardenPlant(operation.plant, ...at); return; }
     if (operation?.kind === 'move') {
@@ -591,18 +681,45 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     const bounds = canvas.getBoundingClientRect();
     return [event.clientX - bounds.left, event.clientY - bounds.top];
   }
+  function balconyPosition(view, pixel) {
+    if (!view || !state.balconyEditing || state.operation || !study.balconyBuilding) return null;
+    const { balconyBuilding, selectedBalcony: { space } } = study;
+    const level = Number.isInteger(space.floor) ? space.floor * 3 + .28 : 0;
+    const point = view.unproject(...pixel, level);
+    const facades = buildingFacades(balconyBuilding);
+    const candidate = nearestFacade(facades, point, space.width, Math.max(19 / (view.scale * view.pitch), .6));
+    return candidate ? { ...candidate, buildingId: balconyBuilding.id } : null;
+  }
+  function cornerAt(pixel) {
+    const points = state.operation?.points;
+    if (!points || !painterView) return -1;
+    return points.findIndex((point) => {
+      const [x, y] = painterView.project(...point);
+      return Math.hypot(x - pixel[0], y - pixel[1]) <= 10;
+    });
+  }
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || pointer) return;
     let target;
     const pixel = canvasPoint(event);
-    if (painterView && !state.operation) {
+    let balcony = balconyPosition(painterView, pixel);
+    if (!balcony && painterView && state.balconyEditing && !state.operation && study.balconyBuilding) {
+      const { space, placement } = study.selectedBalcony;
+      const footprint = balconyFootprint(study.balconyBuilding, space, placement);
+      const level = Number.isInteger(space.floor) ? space.floor * 3 + .28 : 0;
+      if (footprint && pointInPolygon(painterView.unproject(...pixel, level), footprint.corners)) balcony = placement;
+    }
+    const corner = cornerAt(pixel);
+    if (painterView && !state.operation && !balcony) {
       const plant = plantAtScreen(painterView, prepared.features, pixel);
       const hit = plant ?? (state.mode !== '3d' ? featureAt(painterView.unproject(...pixel)) : null);
       if (hit && (hit.source !== 'Mapped footprint' || hit.id === state.selected)) target = plot.features.find(({ id }) => id === hit.id);
     }
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, pan: [...state.pan], angle: state.angle,
-      view: painterView, origin: painterView?.unproject(...pixel), target, preview: null, moved: false };
+      view: painterView, origin: painterView?.unproject(...pixel), target, preview: null, moved: false,
+      balcony, balconyPreview: balcony, corner, originalCorner: corner >= 0 ? state.operation.points[corner] : null };
     canvas.setPointerCapture(event.pointerId);
+    if (balcony) queuePaint();
   });
   function dragPosition(drag, event) {
     const [x, y] = drag.view.unproject(...canvasPoint(event));
@@ -612,12 +729,16 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     if (!pointer && painterView && !state.operation && event.pointerType === 'mouse') {
       map.classList.toggle('plant-hover', Boolean(plantAtScreen(painterView, prepared.features, canvasPoint(event))));
     }
-    if (pointer?.id !== event.pointerId || state.operation) return;
+    if (pointer?.id !== event.pointerId || state.operation && pointer.corner < 0) return;
     const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y;
     if (!pointer.moved && Math.hypot(dx, dy) < 5) return;
     pointer.moved = true;
     map.classList.add('dragging');
-    if (pointer.target && pointer.view) {
+    if (pointer.corner >= 0) {
+      state.operation.points[pointer.corner] = pointer.view.unproject(...canvasPoint(event)).map(rounded);
+    } else if (pointer.balcony) {
+      pointer.balconyPreview = balconyPosition(pointer.view, canvasPoint(event));
+    } else if (pointer.target && pointer.view) {
       pointer.preview = dragPosition(pointer, event);
       state.selected = pointer.target.id;
       state.inspection = null;
@@ -630,7 +751,18 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
     const drag = pointer;
     pointer = null;
     map.classList.remove('dragging');
+    if (drag.corner >= 0) {
+      if (event.type !== 'pointerup' && state.operation?.points) state.operation.points[drag.corner] = drag.originalCorner;
+      queuePaint();
+      return;
+    }
     if (event.type !== 'pointerup') { queuePaint(); return; }
+    if (drag.balcony) {
+      const placement = balconyPosition(drag.view, canvasPoint(event));
+      if (placement) placeBalcony(placement);
+      else queuePaint();
+      return;
+    }
     if (drag.target && drag.preview) move(drag.target, dragPosition(drag, event));
     else if (!drag.moved) hit(canvasPoint(event));
   }
@@ -648,16 +780,46 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
   new ResizeObserver(queuePaint).observe(canvas);
   return {
     buildings,
+    openBalcony() {
+      if (state.operation) {
+        status('Finish or cancel the current map edit before placing a balcony.');
+        return;
+      }
+      showBalconyEditor(true);
+      $('plot-balcony-editor').scrollIntoView({ block: 'nearest' });
+      canvas.focus({ preventScroll: true });
+    },
     beginPlant(plant) {
       startOperation({ kind: 'plant', plant });
       document.getElementById('property').scrollIntoView({ block: 'start' });
     },
+    refreshStreets() {
+      if (!plot) return;
+      streetControls();
+      const site = study.site;
+      if (plot.boundaryType.startsWith('Estimated') && !site.streetsUnavailable && !site.streetsPartial) {
+        const updated = estimatedBoundary(site, plot.features.find(({ host }) => host));
+        if (JSON.stringify(plot.boundary) !== JSON.stringify(updated)) {
+          plot.boundary = updated;
+          prepared = preparePlot(analysisPlot());
+          currentKey = null;
+          calculate();
+        }
+      }
+      queuePaint();
+    },
     update(next) {
+      const volumes = next.deckSolids ?? [];
+      const roofs = next.balconyRoofs ?? {};
+      const nextBalconyKey = JSON.stringify([volumes, roofs]);
       if (!loaded || study.site !== next.site) {
         pointer = null;
         map.classList.remove('dragging');
         plot = loadPlot(next.site);
-        prepared = preparePlot(plot);
+        deckSolids = volumes;
+        balconyRoofs = roofs;
+        balconyKey = nextBalconyKey;
+        prepared = preparePlot(analysisPlot());
         loaded = true;
         state.selected = null;
         state.inspection = null;
@@ -667,10 +829,21 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
         currentKey = null;
         fit();
         syncOperation();
+        syncManual();
+        showBalconyEditor(false);
         status(plot.boundaryType.startsWith('Estimated')
           ? 'Estimated study outline. Use Edit boundary to enter your property measurements.' : `${plot.boundaryType}.`);
       }
       study = next;
+      streetControls();
+      if (balconyKey !== nextBalconyKey) {
+        deckSolids = volumes;
+        balconyRoofs = roofs;
+        balconyKey = nextBalconyKey;
+        prepared = preparePlot(analysisPlot());
+        currentKey = null;
+      }
+      balconyRoster();
       const key = dateKey(next.date).slice(5);
       for (const preset of presets) preset.setAttribute('aria-pressed', String(preset.dataset.plotDate === key));
       const { sunrise, sunset, polar } = next.daily;
@@ -678,6 +851,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBu
       $('plot-daylight').textContent = events.length ? events.join(' / ') : `Sunlight today: ${polar}`;
       calculate();
       roster();
+      summary();
       queuePaint();
     },
     time(minute, solar) {

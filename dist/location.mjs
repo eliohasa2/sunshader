@@ -1,6 +1,6 @@
 import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=seasons';
-import { projectFromSite } from './streets.mjs?v=facade';
-import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=boundary';
+import { overpassStreets, projectFromSite, streetStudyRadius } from './streets.mjs?v=property-context';
+import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=property-context';
 
 const geocoder = 'https://photon.komoot.io/api/';
 const overpassEndpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -119,18 +119,41 @@ export function toBuildings(elements, site) {
   return surface.slice(0, 120);
 }
 
-async function fetchOverpass(site) {
-  const data = `[out:json][timeout:12];(way["building"](around:120,${site.lat},${site.lon});relation["building"](around:120,${site.lat},${site.lon}););out geom;`;
+async function overpassElements(data) {
   for (const [index, endpoint] of overpassEndpoints.entries()) {
     try {
       const result = await json(endpoint, { data }, index === 0 ? 9000 : 8000);
       if (!Array.isArray(result.elements) || result.remark) throw new Error('Incomplete Overpass response');
-      return { footprints: toBuildings(result.elements, site), provider: 'OpenStreetMap via Overpass', outlinesCorrected: true };
+      return result.elements;
     } catch (error) {
       if (index === overpassEndpoints.length - 1) throw error;
     }
   }
   throw new Error('No Overpass endpoint configured');
+}
+
+async function fetchOverpass(site) {
+  const data = `[out:json][timeout:12];(way["building"](around:120,${site.lat},${site.lon});relation["building"](around:120,${site.lat},${site.lon}););out geom;`;
+  return { footprints: toBuildings(await overpassElements(data), site), provider: 'OpenStreetMap via Overpass', outlinesCorrected: true };
+}
+
+export async function fetchStreetCoverage(site) {
+  let tiles;
+  try {
+    tiles = await fetchVectorStreets(site);
+  } catch { /* The raw map can still supply local road geometry. */ }
+  const hasTileRoads = tiles?.streets.some(({ labelsOnly }) => !labelsOnly);
+  if (!tiles || tiles.partial || !hasTileRoads) {
+    try {
+      const data = `[out:json][timeout:7];way["highway"](around:${streetStudyRadius},${site.lat},${site.lon});out geom;`;
+      const streets = overpassStreets(site, await overpassElements(data));
+      if (streets.length || !tiles?.streets.length) {
+        return { streets, streetsUnavailable: false, streetsPartial: false, streetProvider: 'OpenStreetMap via Overpass' };
+      }
+    } catch { /* Keep any tiles that succeeded and allow the user to retry. */ }
+  }
+  return { streets: tiles?.streets ?? [], streetsUnavailable: !tiles || !hasTileRoads && !tiles.streets.length,
+    streetsPartial: Boolean(tiles?.partial || tiles?.streets.length && !hasTileRoads), streetProvider: tiles ? 'OpenFreeMap' : null };
 }
 
 async function fetchBuildings(site) {
@@ -208,14 +231,12 @@ async function fetchClimate(site) {
 export async function enrichLocation(site) {
   const key = `${site.lat},${site.lon},${site.osmType ?? ''},${site.osmId ?? ''}`;
   if (locationCache.has(key)) return { ...site, ...locationCache.get(key) };
-  const [buildings, weather, streetData] = await Promise.allSettled([fetchBuildings(site), fetchClimate(site), fetchVectorStreets(site)]);
+  const [buildings, weather, streetData] = await Promise.allSettled([fetchBuildings(site), fetchClimate(site), fetchStreetCoverage(site)]);
   const result = {
     buildings: buildings.value?.footprints ?? [],
     outlinesCorrected: buildings.value?.outlinesCorrected ?? false,
     buildingProvider: buildings.value?.provider,
-    streets: streetData.value?.streets ?? [],
-    streetsUnavailable: streetData.status === 'rejected',
-    streetsPartial: streetData.value?.partial ?? false,
+    ...(streetData.value ?? { streets: [], streetsUnavailable: true, streetsPartial: false, streetProvider: null }),
     buildingsUnavailable: buildings.status === 'rejected',
     climate: weather.value?.climate ?? null,
     climateYears: weather.value?.climateYears,

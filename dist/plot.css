@@ -3,12 +3,30 @@
   --plot-grid: #435b4322;
   --plot-grid-major: #3a523840;
   --plot-lawn: #e5ecdc;
-  --plot-lawn-3d: #c6ddad;
+  --plot-lawn-3d: #c9e6ad;
   --plot-earth: #6a7758;
   --plot-boundary: #203d2c;
   --plot-boundary-halo: #f7fae8;
   --plot-shadow: #253e3252;
   --plot-shadow-hatch: #203d405c;
+  --plot-balcony-edge: #8d401c;
+  --plot-balcony-face: #ba845c;
+  --plot-balcony-sun: #f0c48d;
+  --plot-balcony-shade: #a09082;
+  --plot-balcony-cover: #cd9a6aac;
+  --plot-house-model: #b7a688;
+  --plot-garage-model: #8793a1;
+  --plot-greenhouse-model: #7db8a39c;
+  --plot-hedge-model: #43835a;
+  --plot-bed-model: #84ae58;
+  --plot-garden-model: #58ae64;
+  --plot-grass-facet: #83aa58;
+  --plot-tree-facet: #508d59;
+  --plot-fence: #ac8767;
+  --plot-fence-edge: #785f49;
+  --plot-vehicle: #6a7992;
+  --plot-vehicle-edge: #3e4c62;
+  --plot-vehicle-roof: #8999af;
   --plot-night: #3d52616b;
   --plot-ink: #203d31;
   --plot-text-halo: #f7fae8;
@@ -58,6 +76,7 @@
 .property-views button:hover, .plot-presets button:hover { color: var(--green); background: var(--mint); }
 .property-views button[aria-pressed="true"] { color: var(--green); background: var(--panel); border-color: var(--rule); }
 .property-views .icon { width: 16px; height: 16px; }
+.property-actions { flex-wrap: wrap; }
 .property-actions .primary, .property-actions .outline { min-height: 40px; }
 .property-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(18.5rem, 26%); }
 .property-visual { min-width: 0; }
@@ -135,9 +154,6 @@
 .plot-form-hint { color: var(--muted); font-size: .85rem; }
 .plot-vertices { display: grid; gap: var(--space-2xs); grid-column: 1 / -1; font-size: .89rem; font-weight: 650; }
 .plot-fields textarea, .plot-vertices textarea { border: 1px solid var(--rule); border-radius: var(--radius-control); color: var(--ink); background: var(--page); width: 100%; padding: var(--space-xs); resize: vertical; }
-.balcony-heading { margin-top: var(--space-36); margin-bottom: var(--space-sm); scroll-margin-top: var(--space-sm); }
-.balcony-heading h2 { font: 400 2.8rem/1 var(--font-display); }
-.balcony-heading p { color: var(--muted); margin-top: var(--space-2xs); }
 @media (max-width: 950px) {
   .property-body { grid-template-columns: minmax(0, 1fr) minmax(16rem, 31%); }
   .plot-feature-detail, .plot-inspector-head, .plot-roster { padding-inline: var(--space-xs); }
@@ -164,3 +180,15 @@
 .plot-legend .plot-reading { display: grid; gap: var(--space-3xs); margin-left: auto; }
 .plot-shade-key { font-weight: 650; color: var(--green); }
 @media (max-width: 700px) { .plot-legend .plot-reading { margin-left: 0; } }
+
+.plot-balcony-key { --feature-color: var(--plot-balcony-sun); border: 1.5px solid var(--plot-balcony-edge); border-radius: 2px; }
+#plot-balcony-list { max-height: 10rem; }
+
+.plot-manual-tools, .plot-street-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); padding: var(--space-xs) var(--space-md); background: var(--mint); border-bottom: 1px solid var(--rule); font-size: .86rem; }
+.plot-manual-tools label { display: flex; gap: var(--space-2xs); align-items: center; margin-right: var(--space-xs); }
+#plot-manual[aria-pressed="true"] { border-color: var(--green); background: var(--mint); }
+.plot-manual-tools .outline, .plot-street-status .outline, .plot-balcony-editor .outline { min-height: 34px; }
+.plot-street-status { border-top: 1px solid var(--rule); border-bottom: 0; }
+.plot-balcony-editor { display: grid; gap: var(--space-xs); border-bottom: 1px solid var(--rule); background: var(--mint); }
+.plot-balcony-editor label { display: grid; gap: var(--space-3xs); font-size: .8rem; color: var(--green); font-weight: 650; }
+.plot-balcony-editor input:not([type="range"]), .plot-balcony-editor select { width: 100%; min-width: 0; min-height: 36px; border: 1px solid var(--rule); border-radius: var(--radius-control); padding: var(--space-2xs); background: var(--panel); color: var(--ink); }

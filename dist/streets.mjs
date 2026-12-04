@@ -28,6 +28,40 @@ export function closestOnLine(point, points) {
   return nearest;
 }
 
+export const streetStudyRadius = 240;
+
+export function projectStreets(site, entries) {
+  const unique = new Map();
+  for (const { coordinates, kind, name, labelsOnly, bridge } of entries) {
+    if (coordinates.some(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat))) continue;
+    const points = coordinates.map(([lon, lat]) => projectFromSite(site, lon, lat));
+    const closest = closestOnLine([0, 0], points);
+    if (!closest || closest.distance > streetStudyRadius) continue;
+    const forward = points.map((point) => point.map((value) => value.toFixed(1)).join(','));
+    const order = forward.join('/'), reverse = [...forward].reverse().join('/');
+    const key = `${kind}:${labelsOnly}:${bridge}:${name}:${order < reverse ? order : reverse}`;
+    if (!unique.has(key)) unique.set(key, { points, kind, name, labelsOnly, bridge, distance: closest.distance });
+  }
+  return [...unique.values()].sort((a, b) => a.distance - b.distance).slice(0, 500);
+}
+
+const localHighways = new Set(['residential', 'living_street', 'unclassified', 'road']);
+const pathHighways = new Set(['footway', 'cycleway', 'steps', 'bridleway', 'corridor']);
+
+export function overpassStreets(site, elements) {
+  const entries = elements.flatMap(({ type, tags, geometry }) => {
+    if (type !== 'way' || !Array.isArray(geometry) || geometry.length < 2 || typeof tags?.highway !== 'string'
+        || tags.tunnel && tags.tunnel !== 'no' || tags.indoor === 'yes' || tags.location === 'underground') return [];
+    const highway = tags.highway.replace(/_link$/, '');
+    const kind = localHighways.has(highway) ? 'minor' : pathHighways.has(highway) ? 'path' : highway;
+    if (!Object.hasOwn(streetStyles, kind)) return [];
+    const coordinates = geometry.map((node) => [node?.lon, node?.lat]);
+    const name = String(tags.name ?? tags['name:en'] ?? tags.ref ?? '').trim();
+    return [{ coordinates, kind, name, labelsOnly: false, bridge: Boolean(tags.bridge && tags.bridge !== 'no') }];
+  });
+  return projectStreets(site, entries);
+}
+
 export function nearbyStreetNames(streets, point = [0, 0]) {
   const named = new Map();
   for (const street of streets) {

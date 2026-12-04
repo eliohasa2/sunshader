@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { footprintSignature, newBalcony, restoreBalconies } from '../dist/balcony-model.mjs';
+import { balconyRoofHeights, balconySolids, footprintSignature, newBalcony, propertyBalconies, restoreBalconies } from '../dist/balcony-model.mjs';
 import { defaultSpace, rect, spaceGeometry } from '../dist/model.mjs';
+
+import { litAt, preparePlot, rayFor } from '../dist/plot-model.mjs';
 
 const building = { id: 'house', polygon: rect(-5, -4, 10, 8), holes: [], height: 15, host: true };
 const north = { buildingId: building.id, facadeId: '0:0', offset: .4 };
@@ -41,4 +43,34 @@ test('the original single-balcony record is migrated, with invalid footprints cl
   assert.deepEqual(repaired.balconies[0].space, originalSpace);
   assert.deepEqual(repaired.balconies[1], second);
   assert.equal(repaired.balconyId, second.id);
+});
+
+test('placed decks and covers cast property shadows at their measured floor height', () => {
+  const lower = { ...newBalcony([building], [], 'lower'), placement: south, space: { ...defaultSpace, floor: 2 } };
+  const draft = { ...newBalcony([building], [lower], 'draft'), placement: north };
+  const balconies = propertyBalconies([lower, draft], [building]);
+  assert.equal(balconies.length, 2);
+  assert.equal(balconies[0].height, 6.28);
+  assert.equal(balconies[1].height, null);
+  const deck = balconySolids(balconies);
+  assert.equal(deck.length, 1);
+  const boundary = rect(-12, -12, 24, 24);
+  const ray = rayFor({ azimuth: 180, elevation: 89 });
+  const point = balconies[0].center;
+  assert.equal(litAt(preparePlot({ boundary, features: [] }), ...point, ray), true);
+  const layered = preparePlot({ boundary, features: [], balconySolids: deck });
+  assert.equal(litAt(layered, ...point, ray), false);
+  assert.equal(litAt(layered, ...point, ray, 6.63), true);
+  const covered = propertyBalconies([{ ...lower, space: { ...lower.space, cover: true } }], [building]);
+  const roof = preparePlot({ boundary, features: [], balconySolids: balconySolids(covered) });
+  assert.equal(litAt(roof, ...point, ray, 6.63), false);
+});
+
+test('a saved balcony above the mapped roof extends the study model without editing the saved building', () => {
+  const record = { ...newBalcony([building], [], 'tall'), placement: south, space: { ...defaultSpace, floor: 6 } };
+  const roofs = balconyRoofHeights(propertyBalconies([record], [building]));
+  const host = { id: building.id, kind: 'house', points: building.polygon, height: building.height };
+  const model = preparePlot({ boundary: rect(-12, -12, 24, 24), features: [host], balconyRoofs: roofs });
+  assert.equal(model.solids[0].height, 20.98);
+  assert.equal(host.height, 15);
 });

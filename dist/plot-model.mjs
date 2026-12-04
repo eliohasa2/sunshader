@@ -1,11 +1,13 @@
 import { bearingVector, clamp, dayClock, distanceToPolygon, distanceToRing, dot, pointInPolygon, radians, rect, sunPosition } from './model.mjs?v=seasons';
-import { streetStyles } from './streets.mjs?v=facade';
+import { streetStyles } from './streets.mjs?v=property-context';
 
 export const featureTypes = {
   house: { label: 'House', dimensions: [12, 9, 6], solid: true },
   garage: { label: 'Garage or shed', dimensions: [6, 4, 3], solid: true },
   greenhouse: { label: 'Greenhouse', dimensions: [3, 2, 2.4], solid: true },
-  hedge: { label: 'Hedge or fence', dimensions: [8, .65, 1.8], solid: true, linear: true },
+  hedge: { label: 'Hedge', dimensions: [8, .65, 1.8], solid: true, linear: true },
+  fence: { label: 'Fence', dimensions: [8, .14, 1.5], solid: true, linear: true },
+  vehicle: { label: 'Car', dimensions: [1.85, 4.4, 1.5], solid: true },
   tree: { label: 'Tree', dimensions: [4, 4, 5], crown: true },
   shrub: { label: 'Shrub', dimensions: [1.4, 1.4, 1.3], crown: true },
   bed: { label: 'Planting bed', dimensions: [6, 3, 0], zone: true },
@@ -85,7 +87,7 @@ function clipOutline(outline, distance) {
   return clipped;
 }
 
-function estimatedBoundary(site, host) {
+export function estimatedBoundary(site, host) {
   const anchor = host ? centerOf(host.points) : [0, 0];
   const building = host?.points ?? [anchor];
   const { minX, minY, maxX, maxY } = boundsOf(host?.points ?? rect(-12, -12, 24, 24));
@@ -160,9 +162,13 @@ function insideSolid(point, obstacle) {
 export function preparePlot(plot) {
   const features = plot.features.map((feature) => {
     const points = geometryOf(feature);
-    return { ...feature, points, holes: feature.holes ?? [], bounds: boundsOf(points) };
+    return { ...feature, points, height: plot.balconyRoofs?.[feature.id] ?? feature.height,
+      holes: feature.holes ?? [], bounds: boundsOf(points) };
   });
   const solids = features.filter(({ kind, height }) => height > 0 && featureTypes[kind].solid);
+  for (const volume of plot.balconySolids ?? []) {
+    solids.push({ ...volume, holes: [], bounds: boundsOf(volume.points) });
+  }
   const crowns = features.filter(({ kind, height }) => height > 0 && featureTypes[kind].crown);
   const bounds = boundsOf(plot.boundary);
   return { ...plot, bounds, features, solids, crowns };

@@ -1,7 +1,7 @@
 import { PbfReader } from './vendor/pbf.mjs';
 import { VectorTile } from './vendor/vector-tile.mjs';
 import { clamp, radians } from './model.mjs?v=seasons';
-import { closestOnLine, projectFromSite, streetStyles } from './streets.mjs?v=facade';
+import { projectStreets, streetStudyRadius, streetStyles } from './streets.mjs?v=property-context';
 
 let manifest;
 const tiles = new Map();
@@ -149,20 +149,6 @@ export function decodeStreetTile(buffer, x, y, z) {
 }
 
 export async function fetchVectorStreets(site) {
-  const radius = 240;
-  const { results, partial } = await vectorTiles(site, radius, decodeStreetTile, true);
-  const unique = new Map();
-  for (const entry of results) {
-    const points = entry.coordinates.map(([lon, lat]) => projectFromSite(site, lon, lat));
-    if (points.some((point) => point.some((value) => !Number.isFinite(value)))) continue;
-    const closest = closestOnLine([0, 0], points);
-    if (!closest || closest.distance > radius) continue;
-    const order = points.map((point) => point.map((value) => value.toFixed(1)).join(',')).join('/');
-    const reverse = order.split('/').reverse().join('/');
-    const key = `${entry.kind}:${entry.labelsOnly}:${entry.bridge}:${entry.name}:${order < reverse ? order : reverse}`;
-    if (unique.has(key)) continue;
-    const { kind, name, labelsOnly, bridge } = entry;
-    unique.set(key, { points, kind, name, labelsOnly, bridge, distance: closest.distance });
-  }
-  return { streets: [...unique.values()].sort((a, b) => a.distance - b.distance).slice(0, 500), partial };
+  const { results, partial } = await vectorTiles(site, streetStudyRadius, decodeStreetTile, true);
+  return { streets: projectStreets(site, results), partial };
 }
