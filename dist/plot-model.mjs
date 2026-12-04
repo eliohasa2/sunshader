@@ -31,7 +31,11 @@ export function geometryOf(feature) {
   const rotate = (feature.angle ?? 0) * radians;
   const cosine = Math.cos(rotate), sine = Math.sin(rotate);
   const ring = featureTypes[feature.kind].crown
-    ? Array.from({ length: 28 }, (_, i) => [width / 2 * Math.cos(i * Math.PI / 14), depth / 2 * Math.sin(i * Math.PI / 14)])
+    ? Array.from({ length: 32 }, (_, i) => {
+      const theta = i * Math.PI / 16;
+      const radius = feature.kind === 'plant' ? 1 : .9 + .08 * Math.cos(theta * 7) + .05 * Math.sin(theta * 3);
+      return [radius * width / 2 * Math.cos(theta), radius * depth / 2 * Math.sin(theta)];
+    })
     : rect(-width / 2, -depth / 2, width, depth);
   return ring.map(([px, py]) => [x + px * cosine - py * sine, y + px * sine + py * cosine]);
 }
@@ -215,22 +219,25 @@ export function calculateExposure(plot, date, site) {
       cells.push({ x, y, minutes });
     }
   }
-  return { step, cells };
+  return { step, cells, rays };
 }
 
-export function zoneCells(exposure, feature) {
+export function isPlantablePoint(plot, x, y) {
+  return pointInPolygon([x, y], plot.boundary)
+    && !plot.solids.some((item) => (item.minHeight ?? 0) <= .12 && insideSolid([x, y], item));
+}
+
+export function zoneCells(exposure, feature, plot) {
   if (!exposure) return [];
   if (!feature) return exposure.cells;
   const points = geometryOf(feature);
   const cells = exposure.cells.filter(({ x, y }) => pointInPolygon([x, y], points));
-  if (cells.length || !featureTypes[feature.kind].zone) return cells;
-  // Retain a useful reading for a small bed between grid centers.
-  const [cx, cy] = centerOf(points);
-  const nearest = exposure.cells.reduce((best, cell) => {
-    const distance = Math.hypot(cell.x - cx, cell.y - cy);
-    return distance < (best?.distance ?? Infinity) ? { ...cell, distance } : best;
-  }, null);
-  return nearest && nearest.distance < exposure.step * 1.1 ? [{ ...nearest, x: cx, y: cy }] : [];
+  if (cells.length || !plot || !exposure.rays || !featureTypes[feature.kind].zone) return cells;
+  // Small beds can fall between grid centers. Sample only a real open point inside the bed and plot.
+  const [x, y] = centerOf(points);
+  if (!pointInPolygon([x, y], points) || !isPlantablePoint(plot, x, y)) return cells;
+  const minutes = exposure.rays.reduce((sum, ray) => sum + (litAt(plot, x, y, ray) ? sampleInterval : 0), 0);
+  return [{ x, y, minutes }];
 }
 
 export function exposureBand(minutes) {

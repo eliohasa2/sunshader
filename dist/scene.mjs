@@ -286,7 +286,7 @@ export function paintScene(canvas, { site, geometry, space, solar, zoom, top, pl
     context.fillStyle = c['map-night'];
     context.fillRect(0, 0, width, height);
   }
-  const plantPoints = placements.map((plant, index) => plant ? project(...geometry.zones[index], geometry.height + .8) : null);
+  const plantPoints = placements.map(({ x, y }) => project(...geometry.point(x, y), geometry.height + .8));
   if (!plantPoints.some(Boolean)) drawPin(context, project, geometry, width, height, top);
   return { plantPoints, width, height, pixelsPerMeter: scale * (top ? 1 : .88) };
 }

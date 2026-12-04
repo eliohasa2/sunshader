@@ -1,8 +1,10 @@
-import { bearingVector, clamp } from './model.mjs';
-import { areaOf, centerOf, exposureBand, featureTypes, litAt, rayFor } from './plot-model.mjs';
+import { bearingVector, clamp, plantCatalog } from './model.mjs?v=garden-release';
+import { plantCutout } from './plant-visual.mjs?v=garden-release';
+import { drawStreetLabels, drawStreetLines } from './street-view.mjs';
+import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs';
 
 const colorKeys = ['plot-paper', 'plot-grid', 'plot-grid-major', 'plot-lawn', 'plot-lawn-3d', 'plot-earth',
-  'plot-boundary', 'plot-shadow', 'plot-night', 'plot-ink', 'plot-text-halo', 'plot-muted', 'plot-select',
+  'plot-boundary', 'plot-boundary-halo', 'plot-shadow', 'plot-night', 'plot-ink', 'plot-text-halo', 'plot-muted', 'plot-select',
   'plot-house', 'plot-house-edge', 'plot-garage', 'plot-garage-edge', 'plot-glass', 'plot-glass-edge',
   'plot-hedge', 'plot-hedge-edge', 'plot-tree', 'plot-tree-edge', 'plot-shrub', 'plot-shrub-edge',
   'plot-bed', 'plot-bed-edge', 'plot-garden', 'plot-garden-edge', 'plot-patio', 'plot-patio-edge',
@@ -10,6 +12,25 @@ const colorKeys = ['plot-paper', 'plot-grid', 'plot-grid-major', 'plot-lawn', 'p
   'plot-sun-0', 'plot-sun-1', 'plot-sun-2', 'plot-sun-3', 'plot-sun-4', 'plot-sun-5', 'plot-sun-6'];
 const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
 let palette;
+const plantArtwork = new Map();
+const plantIDs = Object.fromEntries(Object.values(plantCatalog).map(({ id, name }) => [name, id]));
+
+function plantSymbol(ctx, view, feature, redraw) {
+  const id = feature.plantId ?? plantIDs[feature.label];
+  if (!id) return false;
+  if (!plantArtwork.has(id)) {
+    const artwork = new Image();
+    artwork.addEventListener('load', redraw, { once: true });
+    artwork.src = plantCutout(id);
+    plantArtwork.set(id, artwork);
+  }
+  const artwork = plantArtwork.get(id);
+  if (!artwork.complete || !artwork.naturalWidth) return false;
+  const [x, y] = view.project(feature.x, feature.y, view.top ? 0 : .57);
+  const size = Math.max(19, view.scale * feature.width * 1.8);
+  ctx.drawImage(artwork, x - size / 2, y - size / 2, size, size);
+  return true;
+}
 
 function canvasSurface(canvas) {
   const { width, height } = canvas.getBoundingClientRect();
@@ -162,7 +183,8 @@ function solid(ctx, paint, view, feature, solar, selected) {
   }
 }
 
-function vegetation(ctx, paint, view, feature, selected) {
+function vegetation(ctx, paint, view, feature, selected, redraw) {
+  if (feature.kind === 'plant' && plantSymbol(ctx, view, feature, redraw)) return;
   const { x, y, height, width, depth, kind } = feature;
   const top = kind === 'plant' ? .85 : height;
   const low = kind === 'tree' ? height * .28 : 0;
@@ -181,8 +203,10 @@ function vegetation(ctx, paint, view, feature, selected) {
     ctx.fillStyle = paint.color(fill); ctx.fill();
     if (stroke) { ctx.lineWidth = selected ? 2 : .8; ctx.strokeStyle = paint.color(stroke); ctx.stroke(); }
   };
-  ellipse(px, py, rx, ry, `${kind}-edge`, selected ? 'select' : `${kind}-edge`);
-  ellipse(px - rx * .17, py - ry * .19, rx * .8, ry * .72, kind);
+  ellipse(px, py + ry * .15, rx * .89, ry * .78, `${kind}-edge`, selected ? 'select' : `${kind}-edge`);
+  for (const [ox, oy, scale] of [[-.43, -.12, .57], [.41, -.15, .55], [-.08, -.4, .58], [.12, .12, .59]]) {
+    ellipse(px + rx * ox, py + ry * oy, rx * scale, ry * scale, kind, `${kind}-edge`);
+  }
 }
 
 function drawFeature2d(paint, features, selected) {
@@ -251,7 +275,7 @@ function drawDraft(ctx, paint, view, points) {
   }
 }
 
-export function paintPlot(canvas, { plot, exposure, solar, mode, selected, inspection, draft = [], angle, pan, zoom }) {
+export function paintPlot(canvas, { plot, exposure, solar, mode, selected, inspection, draft = [], angle, pan, zoom, streets = [], dragging, redraw }) {
   const frame = canvasSurface(canvas);
   if (!frame) return null;
   const { ctx, width, height } = frame;
@@ -264,13 +288,17 @@ export function paintPlot(canvas, { plot, exposure, solar, mode, selected, inspe
   const paint = painter(ctx, view.project);
   ctx.fillStyle = paint.color('paper'); ctx.fillRect(0, 0, width, height);
   const features = plot.features.filter(({ bounds }) => bounds.minX < plot.bounds.maxX + 14 && bounds.maxX > plot.bounds.minX - 14
-    && bounds.minY < plot.bounds.maxY + 14 && bounds.maxY > plot.bounds.minY - 14);
-  const boundary = { stroke: 'boundary', dash: plot.boundaryType.startsWith('Estimated') ? [7, 5] : [], weight: 1.3 };
+    && bounds.minY < plot.bounds.maxY + 14 && bounds.maxY > plot.bounds.minY - 14)
+    .map((item) => item.id === dragging?.id ? { ...dragging, points: geometryOf(dragging), holes: dragging.holes ?? [] } : item);
+  const boundary = { stroke: 'boundary', dash: plot.boundaryType.startsWith('Estimated') ? [7, 5] : [], weight: 2.4 };
+  drawStreetLines(ctx, streets, view.project, view.scale * (view.top ? 1 : .8));
   if (view.top) {
     paint.polygon(plot.boundary, { fill: 'lawn' });
     if (mode === 'sun') drawExposure(ctx, paint, view, plot, exposure);
     drawGrid(ctx, width, height, view);
+    if (mode === 'plan' && streets.length) drawStreetLines(ctx, streets, view.project, view.scale);
     drawFeature2d(paint, features, selected);
+    for (const feature of features) if (feature.kind === 'plant') plantSymbol(ctx, view, feature, redraw);
   } else {
     paint.polygon(plot.boundary.map(([x, y]) => [x, y, -.34]), { fill: 'earth', stroke: 'earth' });
     paint.polygon(plot.boundary, { fill: 'lawn-3d' });
@@ -280,16 +308,18 @@ export function paintPlot(canvas, { plot, exposure, solar, mode, selected, inspe
     const depth = ({ points }) => { const [x, y] = centerOf(points); return x * view.s + y * view.c; };
     features.filter(({ kind }) => featureTypes[kind].solid || featureTypes[kind].crown)
       .sort((a, b) => depth(a) - depth(b)).forEach((feature) => {
-        if (featureTypes[feature.kind].crown) vegetation(ctx, paint, view, feature, feature.id === selected);
+        if (featureTypes[feature.kind].crown) vegetation(ctx, paint, view, feature, feature.id === selected, redraw);
         else solid(ctx, paint, view, feature, solar, feature.id === selected);
       });
   }
+  paint.polygon(plot.boundary, { stroke: 'boundary-halo', weight: 5 });
   paint.polygon(plot.boundary, boundary);
   if (view.top) for (const feature of features) drawLabel(ctx, paint, view, feature, feature.id === selected, width);
   else if (selected) {
     const feature = features.find(({ id }) => id === selected);
     if (feature) drawLabel(ctx, paint, view, feature, true, width);
   }
+  if (view.top) drawStreetLabels(ctx, streets, view.project, { width, height, center: centerOf(plot.boundary), small: false });
   drawDraft(ctx, paint, view, draft);
   if (inspection && view.top) {
     const [x, y] = view.project(...inspection);

@@ -1,22 +1,23 @@
 import {
-  addDays, clamp, clockText, dateAt, dateKey, defaultSpace, directions, lightClass, lightText,
-  plantCatalog, receivesSun, recommendPlants, sampleSite, spaceGeometry, studyDay, sunPosition, zoneNames,
-} from './model.mjs';
-import { enrichLocation, searchAddress } from './location.mjs';
-import { paintScene, paintSunChart } from './scene.mjs';
-import { mountPlot } from './plot.mjs?v=property';
+  addDays, clamp, clockText, conditionsFor, dateAt, dateKey, defaultSpace, directions, lightClass, lightText,
+  plantCatalog, receivesSun, recommendPlants, sampleSite, spaceGeometry, studyDay, sunPosition,
+} from './model.mjs?v=garden-release';
+import { enrichLocation, searchAddress } from './location.mjs?v=garden-release';
+import { paintScene, paintSunChart } from './scene.mjs?v=garden-release';
+import { mountPlot } from './plot.mjs?v=garden-release';
+import { mountNeighborhood } from './neighborhood.mjs?v=garden-release';
+import { mountBalcony } from './balcony.mjs?v=garden-release';
+import { hasPlantPortrait, plantCutout, plantPortrait } from './plant-visual.mjs?v=garden-release';
 
 const $ = (id) => document.getElementById(id);
 const select = (query) => [...document.querySelectorAll(query)];
 const now = new Date();
-const newPlan = () => Array(6).fill(null);
 const state = {
   site: sampleSite, space: { ...defaultSpace }, date: dateAt(now.getFullYear(), 5, 21), minute: 840,
-  period: 'month', preferredDay: 21, zoom: 1, top: false, placements: newPlan(), selected: null, filter: 'all',
+  period: 'month', preferredDay: 21, zoom: 1, top: false, placements: [], customDate: false, filter: 'all',
 };
 let geometry, daily, plants;
 let timer = null, lookup = 0, pendingFrame = 0;
-let noteText = '';
 const chart = $('sun-chart');
 const scene = $('scene');
 const periodButtons = select('[data-period]');
@@ -120,20 +121,30 @@ function calculateStudy() {
   $('sunset').textContent = daily.sunset == null ? daily.polar : clockText(daily.sunset);
   chart.setAttribute('aria-label', `Solar elevation on ${dateFormatter.format(state.date)}. Estimated direct light at the center: ${duration(daily.totals[0])}.`);
   renderPlants();
-  renderPlan();
+  balcony.update({ ...state, geometry, daily, plants });
   property.update({ ...state, daily });
+  neighborhood.update(state.site);
   requestScene();
 }
 
-const markers = Array.from({ length: 6 }, (_, index) => {
-  const marker = button('', 'map-marker', () => {
-    selectZone(index);
-    $('plan-grid').children[index]?.focus();
-  }, 'leaf');
-  marker.hidden = true;
-  return marker;
-});
-$('map-markers').append(...markers);
+const markers = new Map();
+function refreshScenePlants() {
+  const ids = new Set(state.placements.map(({ key }) => key));
+  for (const [key, marker] of markers) {
+    if (ids.has(key)) continue;
+    marker.remove();
+    markers.delete(key);
+  }
+  for (const { key, plant } of state.placements) {
+    if (markers.has(key)) continue;
+    const marker = document.createElement('img');
+    marker.className = 'map-plant-cutout';
+    marker.src = plantCutout(plant);
+    marker.alt = plantCatalog[plant].name;
+    markers.set(key, marker);
+    $('map-markers').append(marker);
+  }
+}
 function renderScene() {
   pendingFrame = 0;
   const timestamp = daily.clock.instant(state.minute);
@@ -153,15 +164,14 @@ function renderScene() {
     const distance = pixelsPerMeter < 3 ? 20 : pixelsPerMeter > 13 ? 5 : 10;
     $('map-scale').textContent = `${distance} m`;
     $('map-scale').style.width = `${distance * pixelsPerMeter}px`;
-    markers.forEach((marker, index) => {
+    state.placements.forEach(({ key }, index) => {
+      const marker = markers.get(key);
+      if (!marker) return;
       const point = plantPoints[index];
       marker.hidden = !point || point[0] < 17 || point[0] > width - 18 || point[1] < 16 || point[1] > height - 19;
       if (marker.hidden) return;
       marker.style.left = `${point[0]}px`;
       marker.style.top = `${point[1]}px`;
-      const label = `${plantCatalog[state.placements[index]].name}, ${zoneNames[index].toLowerCase()}`;
-      marker.title = label;
-      marker.setAttribute('aria-label', label);
     });
   }
   paintSunChart(chart, daily.path, state.minute, solar);
@@ -174,101 +184,38 @@ function requestScene() {
 function renderPlants() {
   const active = document.activeElement?.dataset.add;
   for (const control of filterButtons) control.setAttribute('aria-pressed', String(control.dataset.filter === state.filter));
-  const best = state.filter === 'all';
-  const selected = best ? plants.slice(0, 4) : plants.filter(({ type }) => type === state.filter);
-  const context = state.site.sample ? 'Sample site temperatures'
-    : state.site.climate ? `Local temperature history (${state.site.climateYears})` : 'Temperature history unavailable';
-  $('plant-context').textContent = `Ranked by modeled light for ${dateFormatter.format(state.date)}. ${context}.`;
-  $('plant-list').replaceChildren(...selected.map((plant) => {
+  const candidates = plants.filter((plant) => plant.suitable && (state.filter === 'all' || plant.type === state.filter));
+  const { nights, daytime } = conditionsFor(state.site.climate, state.date);
+  const temperature = (value) => `${Math.round(value)} °C`;
+  const weather = [nights != null ? `cool nights ${temperature(nights)}` : '', daytime != null ? `typical days ${temperature(daytime)}` : ''].filter(Boolean).join(', ');
+  const context = weather ? `${state.site.sample ? 'Sample climate' : 'Local temperature history'}: ${weather}.` : 'Temperature history is unavailable. Matches are based on modeled light and space.';
+  $('plant-context').textContent = `${dateFormatter.format(state.date)}. ${context}`;
+  $('plant-list').replaceChildren(...candidates.slice(0, 4).map((plant) => {
     const article = el('article', 'plant');
-    const picture = el('div', 'plant-pic');
+    const picture = el('div', `plant-pic${hasPlantPortrait(plant.id) ? '' : ' cutout'}`);
     const img = document.createElement('img');
-    img.src = `./assets/${plant.id}.webp`;
+    img.src = plantPortrait(plant.id);
     img.alt = '';
     img.loading = 'lazy';
     picture.append(img);
     const body = el('div', 'plant-body');
     body.append(el('h3', '', plant.name), el('p', 'plant-light', lightText[plant.type]));
     const bestSpot = plant.options[0];
-    const guidance = !plant.fits ? 'This plant needs a wider planting space.'
-      : bestSpot.penalty > 0 ? `Closest fit is ${zoneNames[bestSpot.index].toLowerCase()}, with ${duration(Math.round(bestSpot.hours * 60))} of direct sun.`
-      : `Try ${zoneNames[bestSpot.index].toLowerCase()}, with ${duration(Math.round(bestSpot.hours * 60))} of direct sun. ${plant.note}`;
-    body.append(el('p', 'plant-copy', guidance));
+    body.append(el('p', 'plant-copy', `${duration(Math.round(bestSpot.hours * 60))} of direct sun at a suitable spot. ${plant.note}`));
     const footer = el('div', 'plant-tail');
-    if (plant.seasonal) footer.append(el('p', 'plant-light', 'Wait for warmer nights'));
-    else if (plant.overwinter) footer.append(el('p', 'plant-light', 'Give the pot winter protection'));
-    const add = button('Add to plan', 'outline', () => addPlant(plant.id), 'plus');
+    if (plant.climateNote) footer.append(el('p', 'plant-light', plant.climateNote));
+    const add = button('Place on balcony', 'outline', () => balcony.choose(plant.id), 'plus');
     add.dataset.add = plant.id;
-    add.setAttribute('aria-label', `Add ${plant.name} to planting plan`);
+    add.setAttribute('aria-label', `Place ${plant.name} on the balcony`);
     footer.append(add);
     body.append(footer);
     article.append(picture, body);
     return article;
   }));
+  if (!candidates.length) $('plant-list').append(el('p', 'plant-empty', state.filter === 'all'
+    ? 'No catalog plants match the outdoor conditions for this date. Try another study date to compare planting windows.'
+    : 'No matches in this light group for the selected date and location.'));
   if (active) $('plant-list').querySelector(`[data-add="${active}"]`)?.focus({ preventScroll: true });
-}
-
-function renderPlan(focusIndex) {
-  const count = state.placements.filter(Boolean).length;
-  $('plan-summary').textContent = count ? `${count} of 6 positions planted. Left and right are as you face out.` : 'Choose a plant to place it in the best available position.';
-  $('zone-key').replaceChildren(...[['sunlight', 'Full sun'], ['balcony', 'Part sun'], ['shadow', 'Shade']].map(([key, text]) => {
-    const item = el('span');
-    item.append(el('i', `swatch ${key}`), document.createTextNode(text));
-    return item;
-  }));
-  $('plan-grid').replaceChildren(...state.placements.map((id, index) => {
-    const plant = id && plantCatalog[id];
-    const minutes = daily.totals[index + 1];
-    const control = button('', 'plan-cell', () => selectZone(index));
-    control.setAttribute('aria-pressed', String(state.selected === index));
-    control.dataset.light = lightClass(minutes / 60);
-    if (plant) control.append(el('strong', '', plant.name));
-    control.append(el(plant ? 'span' : 'strong', '', zoneNames[index]), el('span', '', `${duration(minutes)} direct sun`));
-    return control;
-  }));
-  const selected = state.selected != null && state.placements[state.selected];
-  const note = noteText || (selected ? 'Choose another position to move or swap this plant.' : 'The back row is closest to the wall. Select an occupied position to move a plant.');
-  $('plan-note').replaceChildren(document.createTextNode(note));
-  if (selected) $('plan-note').append(button('Remove plant', '', () => {
-    const index = state.selected;
-    state.placements[index] = null;
-    state.selected = null;
-    noteText = 'Plant removed.';
-    renderPlan(index);
-    requestScene();
-  }));
-  if (focusIndex != null) $('plan-grid').children[focusIndex]?.focus({ preventScroll: true });
-}
-
-function addPlant(id) {
-  const plant = plants.find((item) => item.id === id);
-  const open = plant.options.find(({ index }) => !state.placements[index]);
-  if (!plant.fits) noteText = `${plant.name} needs more room than a single position provides. Adjust the space dimensions to fit a larger pot.`;
-  else if (!open) noteText = 'All six positions are occupied. Remove a plant to free a position.';
-  else {
-    const inside = open.penalty > 0 || plant.seasonal;
-    state.placements[open.index] = id;
-    state.selected = null;
-    noteText = `${plant.name} added to ${zoneNames[open.index].toLowerCase()}.${inside ? ' Check the light and temperature guidance above.' : ''}`;
-  }
-  $('plant-status').textContent = noteText;
-  renderPlan();
-  requestScene();
-}
-
-function selectZone(index) {
-  noteText = '';
-  if (state.selected === index) state.selected = null;
-  else if (state.selected != null) {
-    const source = state.selected;
-    const name = plantCatalog[state.placements[source]].name;
-    [state.placements[source], state.placements[index]] = [state.placements[index], state.placements[source]];
-    state.selected = null;
-    noteText = `${name} moved to ${zoneNames[index].toLowerCase()}.`;
-  } else if (state.placements[index]) state.selected = index;
-  else noteText = `${zoneNames[index]} is empty. Add a plant from the recommendations first.`;
-  renderPlan(index);
-  requestScene();
 }
 
 function setSearchStatus(message, invalid = false) {
@@ -282,9 +229,14 @@ function searchBusy(busy, label = 'Looking up…') {
 }
 function changeSite(site) {
   stopTime();
-  Object.assign(state, { site, space: { ...defaultSpace }, placements: newPlan(), selected: null, zoom: 1 });
-  noteText = '';
-  $('plant-status').textContent = '';
+  Object.assign(state, { site, space: { ...defaultSpace }, zoom: 1 });
+  if (!site.sample && !state.customDate) {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: site.timezone, day: 'numeric', month: 'numeric', year: 'numeric' })
+      .formatToParts(new Date());
+    const get = (type) => Number(parts.find((part) => part.type === type).value);
+    state.date = dateAt(get('year'), get('month') - 1, get('day'));
+    state.preferredDay = get('day');
+  }
   calculateStudy();
 }
 async function loadSite(match, job) {
@@ -358,6 +310,7 @@ $('demo').addEventListener('click', () => {
   $('address').value = '';
   state.date = dateAt(now.getFullYear(), 5, 21);
   state.preferredDay = 21;
+  state.customDate = false;
   state.minute = 840;
   changeSite(sampleSite);
   setSearchStatus('Sample site restored.');
@@ -398,11 +351,13 @@ $('date').addEventListener('change', (event) => {
     return;
   }
   state.date = new Date(`${input.value}T00:00:00Z`);
+  state.customDate = true;
   state.preferredDay = state.date.getUTCDate();
   calculateStudy();
 });
 $('date-range').addEventListener('input', (event) => {
   state.date = rangeConfig().apply(Number(event.target.value));
+  state.customDate = true;
   if (state.period !== 'month') state.preferredDay = state.date.getUTCDate();
   calculateStudy();
 });
@@ -413,7 +368,6 @@ for (const control of periodButtons) control.addEventListener('click', () => {
 });
 for (const control of filterButtons) control.addEventListener('click', () => {
   state.filter = control.dataset.filter;
-  $('plant-status').textContent = '';
   renderPlants();
 });
 for (const control of select('.nav-link')) control.addEventListener('click', () => {
@@ -440,7 +394,6 @@ $('edit').addEventListener('click', () => {
 });
 $('space-form').addEventListener('submit', () => {
   state.space = Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, key === 'kind' ? $(id).value : key === 'cover' ? $(id).value === '1' : Number($(id).value)]));
-  noteText = 'Space updated. Light estimates and plant recommendations have been recalculated.';
   calculateStudy();
 });
 $('about').addEventListener('click', () => $('about-dialog').showModal());
@@ -449,9 +402,16 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && tim
 const resize = new ResizeObserver(requestScene);
 resize.observe(scene);
 resize.observe(chart);
+const neighborhood = mountNeighborhood();
+const balcony = mountBalcony({ onChange(placements) {
+  state.placements = placements;
+  refreshScenePlants();
+  requestScene();
+} });
 const property = mountPlot({
   changeDate(date) {
     state.date = date;
+    state.customDate = true;
     state.preferredDay = date.getUTCDate();
     calculateStudy();
   },

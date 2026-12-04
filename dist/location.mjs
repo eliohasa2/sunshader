@@ -1,5 +1,6 @@
-import { distanceToPolygon, pointInBuilding, radians } from './model.mjs';
-import { fetchVectorFootprints } from './vector-buildings.mjs';
+import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=garden-release';
+import { projectFromSite } from './streets.mjs';
+import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs';
 
 const geocoder = 'https://photon.komoot.io/api/';
 const overpassEndpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -32,9 +33,10 @@ export async function searchAddress(query) {
   const result = await json(geocoder, { q: query, limit: 6 });
   const unique = new Map();
   for (const feature of result.features ?? []) {
-    const [lon, lat] = feature.geometry?.coordinates ?? [];
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const [lon, lat] = feature?.geometry?.coordinates ?? [];
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
     const p = feature.properties;
+    if (!p) continue;
     const address = [p.street, p.housenumber].filter(Boolean).join(' ');
     const name = address || p.name || p.city || p.county;
     if (!name) continue;
@@ -42,7 +44,7 @@ export async function searchAddress(query) {
     const subtitle = [...new Set([p.postcode, locality, p.country].filter((part) => part && part !== name))].join(', ');
     const locator = p.housenumber ? 'Address match' : 'Approximate location';
     const label = `${name}${subtitle ? `, ${subtitle}` : ''}`;
-    if (!unique.has(label)) unique.set(label, { name, subtitle, lat, lon, locator, osmId: p.osm_id, osmType: p.osm_type });
+    if (!unique.has(label)) unique.set(label, { name, subtitle, lat, lon, locator, street: p.street ?? null, osmId: p.osm_id, osmType: p.osm_type });
   }
   const matches = [...unique.values()];
   searchCache.set(query, matches);
@@ -79,8 +81,7 @@ function joinRings(segments) {
 }
 
 export function toBuildings(elements, site) {
-  const lonScale = 111320 * Math.max(.001, Math.cos(site.lat * radians));
-  const projected = ({ lon, lat }) => [((lon - site.lon + 540) % 360 - 180) * lonScale, (site.lat - lat) * 111132];
+  const projected = ({ lon, lat }) => projectFromSite(site, lon, lat);
   const memberWays = new Set(elements.filter((element) => element.type === 'relation')
     .flatMap((element) => (element.members ?? []).filter(({ type, role }) => type === 'way' && (role === 'outer' || role === 'inner')).map(({ ref }) => ref)));
   const footprints = [];
@@ -145,6 +146,7 @@ function quantile(values, fraction) {
 export function summarizeClimate(data) {
   const months = Array.from({ length: 12 }, () => []);
   const yearLows = new Map();
+  const records = [];
   data.time.forEach((day, i) => {
     const temp = data.temperature_2m_min?.[i];
     if (!Number.isFinite(temp)) return;
@@ -152,10 +154,12 @@ export function summarizeClimate(data) {
     const year = day.slice(0, 4);
     if (!months[month]) return;
     months[month].push(temp);
+    records.push({ month, day: Number(day.slice(8, 10)), low: temp, high: data.temperature_2m_max?.[i], rain: data.precipitation_sum?.[i] });
     yearLows.set(year, Math.min(yearLows.get(year) ?? Infinity, temp));
   });
   if (months.flat().length < 300) return null;
-  return { annualLow: quantile([...yearLows.values()], .5), monthlyLows: months.map((values) => quantile(values, .15)) };
+  return { annualLow: quantile([...yearLows.values()], .5), monthlyLows: months.map((values) => quantile(values, .15)),
+    monthlyConditions: months.map((_, month) => summarizeConditions(records.filter((record) => record.month === month))), records };
 }
 
 function validTimezone(timezone) {
@@ -169,24 +173,33 @@ function validTimezone(timezone) {
 async function fetchClimate(site) {
   const year = new Date().getUTCFullYear();
   const params = { latitude: site.lat, longitude: site.lon, timezone: 'auto' };
+  let archived;
   try {
     const weather = await json('https://archive-api.open-meteo.com/v1/archive', {
-      ...params, start_date: `${year - 3}-01-01`, end_date: `${year - 1}-12-31`, daily: 'temperature_2m_min',
+      ...params, start_date: `${year - 3}-01-01`, end_date: `${year - 1}-12-31`, daily: 'temperature_2m_min,temperature_2m_max,precipitation_sum',
     });
-    return { climate: weather.daily?.time ? summarizeClimate(weather.daily) : null, timezone: validTimezone(weather.timezone), elevation: weather.elevation, climateYears: `${year - 3}–${year - 1}` };
-  } catch {
+    archived = { climate: weather.daily?.time ? summarizeClimate(weather.daily) : null, timezone: validTimezone(weather.timezone), elevation: weather.elevation, climateYears: `${year - 3}–${year - 1}` };
+    if (archived.timezone) return archived;
+  } catch { /* The forecast service can still supply a timezone. */ }
+  try {
     const weather = await json('https://api.open-meteo.com/v1/forecast', { ...params, current: 'temperature_2m' }, 5500);
-    return { climate: null, timezone: validTimezone(weather.timezone), elevation: weather.elevation, climateYears: null };
+    return { climate: null, climateYears: null, ...archived, timezone: validTimezone(weather.timezone), elevation: archived?.elevation ?? weather.elevation };
+  } catch (error) {
+    if (archived) return archived;
+    throw error;
   }
 }
 
 export async function enrichLocation(site) {
-  const key = `${site.lat},${site.lon}`;
+  const key = `${site.lat},${site.lon},${site.osmType ?? ''},${site.osmId ?? ''}`;
   if (locationCache.has(key)) return { ...site, ...locationCache.get(key) };
-  const [buildings, weather] = await Promise.allSettled([fetchBuildings(site), fetchClimate(site)]);
+  const [buildings, weather, streetData] = await Promise.allSettled([fetchBuildings(site), fetchClimate(site), fetchVectorStreets(site)]);
   const result = {
     buildings: buildings.value?.footprints ?? [],
     buildingProvider: buildings.value?.provider,
+    streets: streetData.value?.streets ?? [],
+    streetsUnavailable: streetData.status === 'rejected',
+    streetsPartial: streetData.value?.partial ?? false,
     buildingsUnavailable: buildings.status === 'rejected',
     climate: weather.value?.climate ?? null,
     climateYears: weather.value?.climateYears,
@@ -195,6 +208,6 @@ export async function enrichLocation(site) {
     elevation: Number.isFinite(weather.value?.elevation) ? weather.value.elevation : null,
     sample: false,
   };
-  if (!result.buildingsUnavailable && result.climate && result.timezoneSource !== 'fallback') locationCache.set(key, result);
+  if (!result.buildingsUnavailable && !result.streetsUnavailable && !result.streetsPartial && result.climate && result.timezoneSource !== 'fallback') locationCache.set(key, result);
   return { ...site, ...result };
 }

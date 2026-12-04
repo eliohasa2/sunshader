@@ -10,8 +10,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./plot.css?v=property">
-  <script type="module" src="./app.mjs?v=property"></script>
+  <link rel="stylesheet" href="./plot.css?v=garden-release">
+  <link rel="stylesheet" href="./streets.css?v=garden-release">
+  <link rel="stylesheet" href="./balcony.css">
+  <script type="module" src="./app.mjs?v=garden-release"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -30,13 +32,15 @@
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+    <symbol id="i-road" viewBox="0 0 24 24"><path d="m4 21 3-18m13 18L17 3m-5 0v3m0 4v4m0 4v3"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   </svg>
   <header class="topbar">
     <div class="shell header-inner">
       <a class="wordmark" href="#study" aria-label="SunShader home"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>SunShader</a>
       <nav aria-label="Main navigation">
-        <a class="nav-link current" href="#property"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>Property plan</a>
+        <a class="nav-link current" href="#study-date"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>Property plan</a>
+        <a class="nav-link" href="#streets"><svg class="icon" aria-hidden="true"><use href="#i-road"/></svg>Streets</a>
         <a class="nav-link" href="#balcony"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg>Balcony study</a>
         <a class="nav-link" href="#plants"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg>Plant planner</a>
       </nav>
@@ -64,6 +68,16 @@
         <div class="site-id"><span class="location-mark"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg></span><div><h2 id="site-title">Stockholm reference site</h2><p id="site-subtitle">Stockholm, Sweden <span class="demo-tag">Sample site</span></p></div></div>
         <div class="site-actions"><button id="demo" class="plain" type="button" hidden>Try sample site</button><button id="edit" class="outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg> Edit my space</button></div>
       </div>
+      <div class="study-date-header" id="study-date">
+        <div><label for="date">Study date</label><p>Updates sunlight and plant recommendations.</p></div>
+        <input id="date" type="date" value="2026-06-21">
+        <div class="calendar">
+          <div class="periods" role="group" aria-label="Date slider interval"><button type="button" data-period="day" aria-pressed="false">Day</button><button type="button" data-period="week" aria-pressed="false">Week</button><button type="button" data-period="month" aria-pressed="true">Month</button><button type="button" data-period="season" aria-pressed="false">Season</button></div>
+          <input id="date-range" type="range" min="0" max="11" value="5" step="1" aria-label="Month of year">
+          <div class="ticks" id="date-ticks"><span>Jan</span><span>Apr</span><span>Jul</span><span>Oct</span><span>Dec</span></div>
+        </div>
+        <div class="plot-presets" role="group" aria-label="Seasonal dates"><button type="button" data-plot-date="03-20">Mar equinox</button><button type="button" data-plot-date="05-01">1 May</button><button type="button" data-plot-date="06-21">Jun solstice</button><button type="button" data-plot-date="09-22">Sep equinox</button><button type="button" data-plot-date="12-21">Dec solstice</button></div>
+      </div>
       <section id="property" class="property" aria-labelledby="property-title">
         <div class="property-bar">
           <div class="property-title"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><h2 id="property-title">Property plan</h2></div>
@@ -73,6 +87,7 @@
             <button type="button" data-plot-view="3d" aria-pressed="false">3D shadows</button>
           </div>
           <div class="property-actions">
+            <label class="plot-streets-toggle"><input type="checkbox" id="plot-street-layer" checked> Streets</label>
             <button class="outline" type="button" id="plot-boundary">Edit boundary</button>
             <button class="primary" type="button" id="plot-add"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add feature</button>
           </div>
@@ -91,13 +106,12 @@
               <div class="plot-orientation" aria-label="North direction"><span>N</span><strong aria-hidden="true">↑</strong></div>
               <span class="plot-scale" id="plot-scale">5 m</span>
               <div class="plot-mode-bar" id="plot-mode-bar" hidden><span id="plot-mode-instruction"></span><button class="outline" id="plot-finish" type="button" hidden>Finish outline</button><button class="outline" id="plot-undo" type="button" hidden>Undo corner</button><button class="outline" id="plot-cancel" type="button">Cancel</button></div>
-              <p class="sr-only" id="plot-map-help">Use the feature list to select and edit objects. When the map is focused, use the arrows to pan, plus and minus to zoom, and Home to fit the plot.</p>
+              <p class="sr-only" id="plot-map-help">Drag features to move them in the 2D views. Use the feature list to select and edit objects. When the map is focused, use the arrow keys to pan, plus and minus to zoom, and Home to fit the plot.</p>
             </div>
             <div class="plot-legend" id="plot-legend" aria-label="Sun hours color legend">
               <span>Direct sun</span><div class="plot-swatches"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><div><span>0 h</span><span>4 h</span><span>8 h</span><span>12+ h</span></div></div><span id="plot-selected-reading">Select any spot to read its exposure.</span>
             </div>
             <div class="plot-timeline">
-              <div class="plot-date-control"><label for="plot-day">Study day <output id="plot-date-label" for="plot-day">21 Jun</output></label><input id="plot-day" type="range" min="0" max="365" step="1" value="171"><div class="plot-presets" role="group" aria-label="Seasonal dates"><button type="button" data-plot-date="03-20">Mar equinox</button><button type="button" data-plot-date="05-01">1 May</button><button type="button" data-plot-date="06-21">Jun solstice</button><button type="button" data-plot-date="09-22">Sep equinox</button><button type="button" data-plot-date="12-21">Dec solstice</button></div></div>
               <div class="plot-time-control"><label for="plot-time">Shadow time <output id="plot-time-label" for="plot-time">14:00</output></label><div><button class="play" type="button" id="plot-play" aria-label="Play property shadows"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg></button><input id="plot-time" type="range" min="0" max="1435" step="5" value="840"></div><p id="plot-daylight"></p></div>
             </div>
           </div>
@@ -109,7 +123,23 @@
         </div>
         <p class="plot-message" id="plot-message" role="status">The sample follows the supplied layout. Dimensions, heights and north alignment are approximate.</p>
       </section>
+    <section class="street-section" id="streets" aria-labelledby="street-title">
+      <div class="street-heading"><div><h2 id="street-title">Nearby streets</h2><p>See the streets, paths and access roads around the property.</p></div></div>
+      <div class="street-workspace">
+        <section class="street-card" aria-labelledby="street-address">
+          <div class="street-card-head"><div><h3 id="street-address">Reference plot</h3><p id="street-source">Illustrative access streets and footpaths.</p></div><svg class="icon" aria-hidden="true"><use href="#i-road"/></svg></div>
+          <div class="street-context"><div class="street-map"><canvas id="street-canvas" role="img" aria-label="Nearby streets"></canvas></div><div class="street-roster"><div id="street-list" aria-label="Nearby named streets"></div><p id="street-distance-note" hidden>Distances are straight-line estimates to road centerlines.</p></div></div>
+        </section>
+      </div>
+    </section>
       <div class="balcony-heading" id="balcony"><h2>Balcony sun study</h2><p>Estimate direct light where you keep your pots.</p></div>
+      <section class="balcony-editor" id="balcony-arrangement" aria-labelledby="balcony-layout-title">
+        <div class="balcony-board-panel"><div class="balcony-editor-heading"><h3 id="balcony-layout-title">Arrange the balcony</h3><span id="balcony-size"></span></div>
+          <div class="balcony-board-wrap"><div id="balcony-bed" class="balcony-bed" role="group" tabindex="0" aria-label="Balcony layout" aria-describedby="balcony-help"><div id="balcony-light" aria-hidden="true"></div><div id="balcony-pots"></div><span id="balcony-cursor" hidden></span></div></div>
+          <p id="balcony-help">Drag a plant onto the balcony or select one and click a spot.</p><p id="balcony-placement-status" role="status"></p>
+        </div>
+        <div class="balcony-rack"><h4>Plants to place</h4><p id="balcony-rack-context"></p><div id="balcony-palette"></div><button id="balcony-remove" class="outline" type="button" hidden>Remove selected plant</button></div>
+      </section>
       <div class="workspace">
         <section class="model-panel" aria-labelledby="model-title">
           <div class="map" id="map">
@@ -133,12 +163,6 @@
         </section>
         <aside class="sun-panel" aria-labelledby="sun-title">
           <div class="panel-title"><span class="sun-emblem"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg></span><div><h2 id="sun-title">Sunlight analysis</h2><p id="orientation">Southwest-facing balcony</p></div></div>
-          <div class="calendar">
-            <div class="calendar-top"><label for="date">Study date</label><input id="date" type="date" value="2026-06-21"></div>
-            <div class="periods" role="group" aria-label="Date slider interval"><button type="button" data-period="day" aria-pressed="false">Day</button><button type="button" data-period="week" aria-pressed="false">Week</button><button type="button" data-period="month" aria-pressed="true">Month</button><button type="button" data-period="season" aria-pressed="false">Season</button></div>
-            <input id="date-range" type="range" min="0" max="11" value="5" step="1" aria-label="Month of year">
-            <div class="ticks" id="date-ticks"><span>Jan</span><span>Apr</span><span>Jul</span><span>Oct</span><span>Dec</span></div>
-          </div>
           <div class="sun-result">
             <div><p class="metric-heading">Estimated direct sun</p><p id="direct" class="sun-hours">…</p><p class="metric-caption" id="light-tier">At the center of your space</p></div>
             <canvas id="sun-chart" role="img" aria-label="Sun elevation throughout the selected day"></canvas>
@@ -155,13 +179,7 @@
     <section id="plants" class="plants" aria-labelledby="plants-title">
       <div class="plants-heading"><div><h2 id="plants-title">What to grow here</h2><p id="plant-context">Find plants for each pocket of light in your space.</p></div><div class="filters" role="group" aria-label="Filter plant recommendations"><button type="button" data-filter="all" aria-pressed="true">Best matches</button><button type="button" data-filter="sun" aria-pressed="false">Full sun</button><button type="button" data-filter="part" aria-pressed="false">Part sun</button><button type="button" data-filter="shade" aria-pressed="false">Shade</button></div></div>
       <div class="plant-list" id="plant-list"></div>
-      <p class="plant-status" id="plant-status" role="status"></p>
-      <section class="planting" aria-labelledby="plan-title">
-        <div class="plan-heading"><div><h3 id="plan-title">Your planting plan</h3><p id="plan-summary">Add a plant to see where it fits.</p></div><div class="zone-key" id="zone-key"></div></div>
-        <div class="plan-grid" id="plan-grid" aria-label="Balcony planting positions"></div>
-        <p class="plan-note" id="plan-note" role="status">Select a plant above, then move it between positions in the plan.</p>
       </section>
-    </section>
     <footer><span>SunShader</span><div>Map tiles from <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> and <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>. Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Weather data from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.</div></footer>
   </main>
   <dialog id="plot-feature-dialog" aria-labelledby="plot-feature-title">
@@ -210,9 +228,10 @@
   <dialog id="about-dialog" aria-labelledby="about-title">
     <div class="dialog-heading"><h2 id="about-title">About the data</h2><button class="icon-btn" data-close type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p>Address searches go to <a href="https://github.com/komoot/photon" target="_blank" rel="noreferrer">Photon</a>. Nearby building footprints come from <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a>, with <a href="https://wiki.openstreetmap.org/wiki/Overpass_API" target="_blank" rel="noreferrer">Overpass</a> as a fallback. The selected coordinates are sent to <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo</a> for timezone and recent temperature history. Enter coordinates directly to skip address search.</p>
+    <p>Mapped streets are from OpenStreetMap. The site draws road centerlines with schematic widths.</p>
     <p>The map is an exterior model. SunShader uses estimated vector heights or mapped heights and building levels where available. Overpass buildings without a height or level count are modeled at 9 m. Your space starts with estimated settings. Edit its dimensions and direction to refine the study.</p>
     <p>Sun hours assume clear skies. The property plan includes the trees and obstructions that you draw, using their dimensions and modeled heights. Crowns and greenhouse roofs are treated as opaque. Terrain, railings, unmapped buildings and leaf cover across the seasons can change the light. Plant suggestions use modeled sun and seasonal temperatures. Check the plant label for cultivar and container needs.</p>
-    <p>The current address stays in this tab’s memory. Property edits and markers are saved in this browser by location. The property boundary starts as a study outline until you enter measured corners. Suggestions draw on <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/growing-herbs" target="_blank" rel="noreferrer">University of Minnesota Extension’s herb guidance</a>.</p>
+    <p>The current address stays in this tab’s memory. Property edits and markers are saved in this browser by location. The property boundary starts as a study outline until you enter measured corners. Plant suggestions use local historical temperatures, the study date, modeled light and planting space. See growing guidance from <a href="https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/planting-the-vegetable-garden" target="_blank" rel="noreferrer">UMN Extension</a>, <a href="https://www.rhs.org.uk/advice/grow-your-own/containers/june-edible-container-idea" target="_blank" rel="noreferrer">RHS</a> and <a href="https://ucanr.edu/program/uc-small-farms-network/article/lemongrass" target="_blank" rel="noreferrer">UC Agriculture and Natural Resources</a>.</p>
   </dialog>
 </body>
 </html>

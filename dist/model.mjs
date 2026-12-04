@@ -188,25 +188,26 @@ export function studyDay(date, site, space, geometry) {
   let previousElevation;
   const start = clock.instant(0) ?? clock.instant(60) ?? clock.instant(120);
   const end = clock.instant(1440) ?? clock.instant(1500) ?? clock.instant(1560);
-  for (let timestamp = start; start != null && end != null && timestamp < end; timestamp += 5 * minuteMillis) {
+  for (let timestamp = start; start != null && end != null && timestamp <= end; timestamp += 5 * minuteMillis) {
     const solar = sunPosition(timestamp, site.lat, site.lon);
-    const minute = clock.localMinute(timestamp);
     if (previousElevation !== undefined && (previousElevation >= -.833) !== (solar.elevation >= -.833)) {
       const fraction = (-.833 - previousElevation) / (solar.elevation - previousElevation);
       const crossing = clock.localMinute(timestamp - (1 - fraction) * 5 * minuteMillis);
       if (solar.elevation > previousElevation) sunrise = crossing;
       else sunset = crossing;
     }
+    if (timestamp === end) break;
     previousElevation = solar.elevation;
+    const minute = clock.localMinute(timestamp);
     const centerLit = receivesSun(points[0], centerHeight, solar, site.buildings, geometry, space);
-    path.push({ minute, elevation: solar.elevation, lit: centerLit });
+    path.push({ minute, ...solar, lit: centerLit });
     if (centerLit) totals[0] += 5;
     for (let i = 1; i < points.length; i++) {
       if (receivesSun(points[i], centerHeight, solar, site.buildings, geometry, space)) totals[i] += 5;
     }
   }
   path.sort((a, b) => a.minute - b.minute);
-  const polar = path.length && path.every(({ elevation }) => elevation >= -.833) ? 'All day'
+  const polar = sunrise != null || sunset != null ? '—' : path.length && path.every(({ elevation }) => elevation >= -.833) ? 'All day'
     : path.length && path.every(({ elevation }) => elevation < -.833) ? 'Below horizon' : '—';
   return { clock, path, sunrise, sunset, polar, totals };
 }
@@ -222,38 +223,80 @@ const sampleBuildings = [
 export const sampleSite = {
   name: 'Stockholm balcony', subtitle: 'Stockholm, Sweden', lat: 59.3293, lon: 18.0686,
   timezone: 'Europe/Stockholm', timezoneSource: 'sample', buildings: sampleBuildings, sample: true,
-  climate: { annualLow: -13, monthlyLows: [-11, -11, -6, -2, 4, 9, 13, 11, 6, 2, -3, -8] },
+  climate: { annualLow: -13, monthlyLows: [-11, -11, -6, -2, 4, 9, 13, 11, 6, 2, -3, -8], monthlyConditions: [0, 1, 5, 11, 17, 21, 23, 22, 16, 10, 5, 1].map((daytime) => ({ daytime, hotDay: daytime + 4, showers: .25 })) },
 };
 
 const catalog = [
-  { id: 'lavender', name: 'English lavender', type: 'sun', min: 6, ideal: 8, cold: -15, frost: -3, pot: .32, note: 'Give it a sunny edge and sharply draining potting mix.' },
-  { id: 'rosemary', name: 'Rosemary', type: 'sun', min: 6, ideal: 8, cold: -7, frost: -3, pot: .32, note: 'Give it a warm, bright spot with excellent drainage.' },
-  { id: 'basil', name: 'Basil', type: 'sun', min: 5, ideal: 7, cold: null, frost: 10, pot: .24, note: 'Keep its pot warm, sheltered and evenly watered.' },
-  { id: 'sage', name: 'Common sage', type: 'sun', min: 5, ideal: 7, cold: -17, frost: -4, pot: .3, note: 'Use a roomy pot with quick-draining compost.' },
-  { id: 'mint', name: 'Spearmint', type: 'part', min: 2.5, ideal: 4, cold: -22, frost: -4, pot: .27, note: 'Keep it in its own pot so runners stay contained.' },
-  { id: 'parsley', name: 'Flat-leaf parsley', type: 'part', min: 3, ideal: 5.5, cold: null, frost: 1, pot: .23, note: 'Water regularly and leave room for a deep root run.' },
-  { id: 'chives', name: 'Chives', type: 'part', min: 3.5, ideal: 6, cold: -25, frost: -3, pot: .24, note: 'Snip leaves from the outside so the clump can regrow.' },
-  { id: 'fern', name: 'Lady fern', type: 'shade', min: 0, ideal: 1, max: 3.5, cold: -25, frost: -6, pot: .34, note: 'Pick a sheltered corner and keep the mix slightly moist.' },
-  { id: 'hosta', name: 'Compact hosta', type: 'shade', min: 0, ideal: 1.5, max: 4, cold: -25, frost: -4, pot: .38, note: 'Give its leaves room to spread in a wide pot.' },
+  { id: 'lavender', name: 'English lavender', type: 'sun', min: 6, ideal: 8, cold: -15, frost: 2, days: [15, 26], habitat: 'dry', pot: .32, note: 'Use sharply draining mix and keep the crown dry.' },
+  { id: 'rosemary', name: 'Rosemary', type: 'sun', min: 6, ideal: 8, cold: -7, frost: 4, days: [19, 30], habitat: 'dry', pot: .32, note: 'Give it a warm, bright spot with excellent drainage.' },
+  { id: 'basil', name: 'Basil', type: 'sun', min: 5, ideal: 7, cold: null, frost: 10, days: [22, 30], pot: .24, note: 'Keep its pot warm, sheltered and evenly watered.' },
+  { id: 'sage', name: 'Common sage', type: 'sun', min: 5, ideal: 7, cold: -17, frost: 2, days: [17, 26], habitat: 'dry', pot: .30, note: 'Use a roomy pot with quick-draining compost.' },
+  { id: 'mint', name: 'Spearmint', type: 'part', min: 2.5, ideal: 4, cold: -22, frost: 1, days: [14, 24], habitat: 'moist', pot: .27, note: 'Keep it in its own pot so runners stay contained.' },
+  { id: 'parsley', name: 'Flat-leaf parsley', type: 'part', min: 3, ideal: 5.5, cold: null, frost: 1, days: [13, 23], habitat: 'moist', pot: .23, note: 'Water regularly and leave room for a deep root run.' },
+  { id: 'chives', name: 'Chives', type: 'part', min: 3.5, ideal: 6, cold: -25, frost: 0, days: [12, 23], pot: .24, note: 'Snip leaves from the outside so the clump can regrow.' },
+  { id: 'fern', name: 'Lady fern', type: 'shade', min: 0, ideal: 1, max: 3.5, cold: -25, frost: 1, days: [13, 23], habitat: 'moist', pot: .34, note: 'Pick a sheltered spot and keep the mix slightly moist.' },
+  { id: 'hosta', name: 'Compact hosta', type: 'shade', min: 0, ideal: 1.5, max: 4, cold: -25, frost: 2, days: [15, 25], habitat: 'moist', pot: .38, note: 'Give its leaves room to spread in a wide pot.' },
+  { id: 'kale', name: 'Dwarf kale', type: 'part', min: 3.5, ideal: 5.5, cold: null, frost: -2, days: [8, 18], pot: .31, note: 'Choose a compact cultivar and plant a small start.' },
+  { id: 'peas', name: 'Dwarf snap peas', type: 'part', min: 4, ideal: 6, cold: null, frost: 0, days: [8, 18], pot: .27, note: 'Use a compact variety with a short support.' },
+  { id: 'lemongrass', name: 'Lemongrass', type: 'sun', min: 5, ideal: 8, cold: null, frost: 14, days: [24, 33], habitat: 'moist', pot: .37, note: 'Choose a warm, sunny position and a roomy container.' },
+  { id: 'aloe', name: 'Aloe vera', type: 'sun', min: 5, ideal: 7, cold: null, frost: 8, days: [24, 34], habitat: 'dry', pot: .30, note: 'Use a gritty mix and shelter the pot from prolonged rain.' },
 ];
+
 export const plantCatalog = Object.fromEntries(catalog.map((plant) => [plant.id, plant]));
-export const zoneNames = ['Wall left', 'Wall center', 'Wall right', 'Edge left', 'Edge center', 'Edge right'];
 export const lightClass = (hours) => hours >= 6 ? 'sun' : hours >= 3 ? 'part' : 'shade';
 export const lightText = { sun: 'Full sun', part: 'Part sun', shade: 'Shade' };
 
+// A historic planting window looks forward after the chosen date and works in either hemisphere.
+export function conditionsFor(climate, date) {
+  const month = date.getUTCMonth();
+  const season = climate?.monthlyConditions?.[month];
+  const year = 2000; // A common reference leap year keeps month/day alignment across historic years.
+  const ordinal = (month, day) => (Date.UTC(year, month, day) - Date.UTC(year, 0, 1)) / dayMillis;
+  const studied = ordinal(month, date.getUTCDate());
+  const records = climate?.records?.filter(({ month, day }) => {
+    const offset = (ordinal(month, day) - studied + 366 + 7) % 366 - 7;
+    return offset <= 22;
+  }) ?? [];
+  const weather = records.length >= 15 ? summarizeConditions(records) : season;
+  const nights = weather?.nights ?? climate?.monthlyLows?.[month] ?? null;
+  return { nights, daytime: weather?.daytime ?? null, hotDay: weather?.hotDay ?? null, showers: weather?.showers ?? null };
+}
+
+export function summarizeConditions(records) {
+  const percentile = (field, fraction) => {
+    const values = records.map((record) => record[field]).filter(Number.isFinite).sort((a, b) => a - b);
+    return values.length ? values[Math.floor((values.length - 1) * fraction)] : null;
+  };
+  const rain = records.map(({ rain }) => rain).filter(Number.isFinite);
+  return { nights: percentile('low', .17), daytime: percentile('high', .5), hotDay: percentile('high', .85),
+    showers: rain.length ? rain.filter((value) => value >= 3).length / rain.length : null };
+}
+
 export function recommendPlants(totals, climate, date, space) {
-  const monthlyLow = climate?.monthlyLows[date.getUTCMonth()];
+  const { nights, daytime, hotDay, showers } = conditionsFor(climate, date);
   const cellSize = Math.min(space.width / 3, space.depth / 2);
   return catalog.map((plant) => {
     const options = totals.slice(1).map((minutes, index) => {
       const hours = minutes / 60;
       const penalty = Math.max(0, plant.min - hours, hours - (plant.max ?? 24));
-      return { index, hours, penalty, score: -3 * penalty - Math.abs(plant.ideal - hours) * .28 };
+      return { index, hours, penalty, score: -3.2 * penalty - Math.abs(plant.ideal - clamp(hours, 0, 10)) * .18 };
     }).sort((a, b) => b.score - a.score);
-    const seasonal = monthlyLow != null && monthlyLow < plant.frost;
-    const overwinter = plant.cold != null && climate != null && climate.annualLow < plant.cold + 4;
+    const [dayMin, dayMax] = plant.days;
+    const coldNight = nights == null ? 0 : Math.max(0, plant.frost - nights);
+    const coolDay = daytime == null ? 0 : Math.max(0, dayMin - daytime);
+    const hotStress = hotDay == null ? 0 : Math.max(0, hotDay - dayMax - 5);
+    const daytimePenalty = daytime == null ? 0 : Math.abs(daytime - (dayMin + dayMax) / 2) * .14;
+    const habitatPenalty = showers == null ? 0 : plant.habitat === 'moist' ? Math.max(0, .22 - showers) * 2
+      : plant.habitat === 'dry' ? Math.max(0, showers - .22) * 2.5 : 0;
+    const seasonal = coldNight > 0 || coolDay > 4 || hotStress > 3;
+    const overwinter = plant.cold != null && Number.isFinite(climate?.annualLow) && climate.annualLow < plant.cold + 4;
     const fits = cellSize >= plant.pot;
-    const score = options[0].score - (seasonal ? 2 : 0) - (overwinter ? .5 : 0) - (fits ? 0 : 6);
-    return { ...plant, options, seasonal, overwinter, fits, score };
-  }).sort((a, b) => b.score - a.score);
+    const bestLight = options[0];
+    const suitable = fits && !seasonal && Boolean(bestLight && bestLight.penalty <= .25);
+    const climateNote = coldNight > 0 ? 'Wait for warmer nights' : hotStress > 3 ? 'Wait for cooler weather'
+      : coolDay > 4 ? 'Wait for warmer days' : overwinter ? 'Give the pot winter protection' : '';
+    const score = (bestLight?.score ?? -100) - coldNight * .8 - coolDay * .4 - hotStress * .65 - daytimePenalty
+      - habitatPenalty - (overwinter ? .35 : 0) - (fits ? 0 : 6);
+    return { ...plant, options, seasonal, overwinter, fits, suitable, climateNote, score };
+  }).sort((a, b) => Number(b.suitable) - Number(a.suitable) || b.score - a.score);
 }
