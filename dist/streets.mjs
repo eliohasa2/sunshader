@@ -1,4 +1,4 @@
-import { clamp, radians } from './model.mjs';
+import { clamp, radians } from './model.mjs?v=facade';
 
 // OpenMapTiles transport classes. Widths here are schematic display widths in meters.
 export const streetStyles = {
@@ -44,12 +44,5 @@ export function nearbyStreetNames(streets, point = [0, 0]) {
 }
 
 export function siteStreets(site) {
-  if (!site.sample) return site.streets ?? [];
-  return [
-    { name: 'Sample access street', kind: 'minor', points: [[-23, -8], [-7, -7], [13, -5.8], [35, -5.9], [60, -8], [76, -10]] },
-    { name: 'Sample side street', kind: 'service', points: [[57, -7.5], [56.5, 6], [57, 25], [58, 46], [67, 60]] },
-    { name: 'Sample footpath', kind: 'path', points: [[-4.8, -6.8], [-5, 13], [-5.4, 33], [-4, 50], [11, 55], [25, 55], [52, 54]] },
-    { name: '', kind: 'service', points: [[12.2, -5.9], [11.6, -2.5], [10, 0]] },
-  ];
+  return site.streets ?? [];
 }
-

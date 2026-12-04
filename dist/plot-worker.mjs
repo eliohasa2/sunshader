@@ -1,4 +1,4 @@
-import { calculateExposure } from './plot-model.mjs';
+import { calculateExposure } from './plot-model.mjs?v=facade';
 
 self.onmessage = ({ data: { id, plot, date, site } }) => {
   try {

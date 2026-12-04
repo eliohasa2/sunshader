@@ -1,7 +1,7 @@
 import { PbfReader } from './vendor/pbf.mjs';
 import { VectorTile } from './vendor/vector-tile.mjs';
-import { clamp, radians } from './model.mjs';
-import { closestOnLine, projectFromSite, streetStyles } from './streets.mjs';
+import { clamp, radians } from './model.mjs?v=facade';
+import { closestOnLine, projectFromSite, streetStyles } from './streets.mjs?v=facade';
 
 let manifest;
 const tiles = new Map();

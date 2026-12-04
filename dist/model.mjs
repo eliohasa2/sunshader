@@ -1,6 +1,6 @@
 export const radians = Math.PI / 180;
 export const directions = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'];
-export const defaultSpace = { facing: 225, floor: 2, width: 4.8, depth: 2.2, kind: 'balcony', cover: false };
+export const defaultSpace = { floor: null, width: 2.5, depth: 1.5, cover: false };
 const dayMillis = 86_400_000;
 const minuteMillis = 60_000;
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -119,52 +119,87 @@ function intersections(point, vector, vertices) {
   return result;
 }
 
-function facadeAnchor(polygon, direction) {
-  let best = null;
-  for (let i = 0; i < polygon.length; i++) {
-    const a = polygon[i], b = polygon[(i + 1) % polygon.length];
-    const edge = delta(b, a);
-    const length = Math.hypot(...edge);
-    if (length < .3) continue;
-    const middle = shift(a, edge, .5);
-    let normal = [-edge[1] / length, edge[0] / length];
-    if (pointInPolygon(shift(middle, normal, .1), polygon)) normal = [-normal[0], -normal[1]];
-    const alignment = dot(normal, direction);
-    if (alignment <= 0) continue;
-    const score = alignment * 40 - Math.hypot(...middle) * .15 + Math.min(length, 15) * .4;
-    if (!best || score > best.score) best = { middle, normal, score };
-  }
-  return best ?? { middle: [0, 0], normal: direction };
+function simplifyFacadeRing(ring) {
+  return ring.filter((point, index) => {
+    const previous = ring[(index + ring.length - 1) % ring.length];
+    const next = ring[(index + 1) % ring.length];
+    const along = delta(point, previous), outgoing = delta(next, point), span = delta(next, previous);
+    const length = Math.hypot(...span);
+    if (!length || !Math.hypot(...along) || !Math.hypot(...outgoing)) return true;
+    return dot(along, outgoing) <= 0 || Math.abs(cross(along, span)) / length > .16
+      || dot(along, outgoing) / (Math.hypot(...along) * Math.hypot(...outgoing)) < .996;
+  });
 }
 
-export function spaceGeometry(buildings, space) {
-  const desired = bearingVector(space.facing);
-  const host = buildings.find((building) => building.host);
-  const facade = host ? facadeAnchor(host.polygon, desired) : { middle: [0, 0], normal: desired };
-  // Use the nearest mapped facade after choosing the user's compass orientation.
+export function buildingFacades(building) {
+  if (!building) return [];
+  return [building.polygon, ...(building.holes ?? [])].flatMap((ring, ringIndex) => {
+    const simplified = simplifyFacadeRing(ring);
+    const vertices = simplified.length >= 3 ? simplified : ring;
+    const winding = Math.sign(vertices.reduce((sum, point, index) => sum + cross(point, vertices[(index + 1) % vertices.length]), 0));
+    if (!winding) return [];
+    const orientation = winding * (ringIndex === 0 ? 1 : -1);
+    return vertices.flatMap((start, index) => {
+      const end = vertices[(index + 1) % vertices.length];
+      const edge = delta(end, start);
+      const length = Math.hypot(...edge);
+      if (length < .3) return [];
+      const tangent = edge.map((component) => component / length);
+      const normal = [tangent[1] * orientation, -tangent[0] * orientation];
+      const bearing = (Math.atan2(normal[0], -normal[1]) / radians + 360) % 360;
+      return [{ id: `${ringIndex}:${index}`, start, end, length, tangent, normal, bearing, courtyard: ringIndex > 0 }];
+    });
+  });
+}
+
+function facadeOffset(facade, offset, width) {
+  const margin = width / (2 * facade.length);
+  return clamp(offset, margin, 1 - margin);
+}
+
+export function nearestFacade(facades, point, width, tolerance = Infinity) {
+  let nearest = null;
+  for (const facade of facades) {
+    if (width > facade.length + .0001) continue;
+    const fraction = dot(delta(point, facade.start), facade.tangent) / facade.length;
+    const offset = facadeOffset(facade, fraction, width);
+    const anchor = shift(facade.start, facade.tangent, offset * facade.length);
+    const distance = Math.hypot(...delta(point, anchor));
+    if (distance <= tolerance && (!nearest || distance < nearest.distance)) nearest = { facadeId: facade.id, offset, distance };
+  }
+  return nearest;
+}
+
+export function balconyFootprint(building, space, placement) {
+  if (!placement || !building || placement.buildingId !== building.id) return null;
+  const facade = buildingFacades(building).find(({ id }) => id === placement.facadeId);
+  if (!facade || facade.length < space.width || !Number.isFinite(placement.offset)) return null;
+  const offset = facadeOffset(facade, placement.offset, space.width);
+  const anchor = shift(shift(facade.start, facade.tangent, offset * facade.length), facade.normal, .08);
   const facing = facade.normal;
   const across = [-facing[1], facing[0]];
-  const anchor = shift(facade.middle, facing, .12);
-  const height = space.floor * 3 + .28;
   const point = (column, row) => shift(shift(anchor, across, (column - .5) * space.width), facing, row * space.depth);
   const corners = [point(0, 0), point(1, 0), point(1, 1), point(0, 1)];
   const zones = Array.from({ length: 6 }, (_, index) => point((index % 3 + .5) / 3, index < 3 ? .23 : .78));
-  return { host, facing, across, anchor, height, point, corners, zones, center: point(.5, .5) };
+  return { host: building, facade, facing, across, anchor, point, corners, zones, center: point(.5, .5) };
+}
+
+export function spaceGeometry(buildings, space, placement) {
+  if (!placement || !Number.isInteger(space.floor) || space.floor < 0) return null;
+  const footprint = balconyFootprint(buildings.find(({ id }) => id === placement.buildingId), space, placement);
+  return footprint ? { ...footprint, height: space.floor * 3 + .28 } : null;
 }
 
 export function receivesSun(point, height, solar, buildings, geometry, space) {
   if (solar.elevation <= 0) return false;
   const ray = bearingVector(solar.azimuth);
-  const outwardSpeed = dot(ray, geometry.facing);
   const rise = Math.tan(solar.elevation * radians);
-  if (space.kind === 'window' && dot(ray, bearingVector(space.facing)) <= 0) return false;
   if (space.cover) {
     const atCover = shift(point, ray, 2.5 / rise);
     const fromAnchor = delta(atCover, geometry.anchor);
     const across = dot(fromAnchor, geometry.across);
     const outward = dot(fromAnchor, geometry.facing);
     if (Math.abs(across) <= space.width / 2 && outward >= 0 && outward <= space.depth) return false;
-    if (outwardSpeed < 0 && !geometry.host && outward < 0) return false;
   }
   return !buildings.some((building) => {
     const reach = (building.height - height) / rise;
@@ -179,8 +214,8 @@ export function receivesSun(point, height, solar, buildings, geometry, space) {
 
 export function studyDay(date, site, space, geometry) {
   const clock = dayClock(date, site.timezone);
-  const centerHeight = geometry.height + .35;
-  const points = [geometry.center, ...geometry.zones];
+  const centerHeight = geometry ? geometry.height + .35 : 0;
+  const points = geometry ? [geometry.center, ...geometry.zones] : [];
   const totals = points.map(() => 0);
   const path = [];
   let sunrise = null;
@@ -199,7 +234,7 @@ export function studyDay(date, site, space, geometry) {
     if (timestamp === end) break;
     previousElevation = solar.elevation;
     const minute = clock.localMinute(timestamp);
-    const centerLit = receivesSun(points[0], centerHeight, solar, site.buildings, geometry, space);
+    const centerLit = geometry ? receivesSun(points[0], centerHeight, solar, site.buildings, geometry, space) : false;
     path.push({ minute, ...solar, lit: centerLit });
     if (centerLit) totals[0] += 5;
     for (let i = 1; i < points.length; i++) {
@@ -212,19 +247,7 @@ export function studyDay(date, site, space, geometry) {
   return { clock, path, sunrise, sunset, polar, totals };
 }
 
-const sampleBuildings = [
-  { polygon: rect(-7, -5, 14, 11), height: 11, host: true, heightSource: 'sample' },
-  { polygon: rect(-23, -10, 10, 13), height: 8, heightSource: 'sample' },
-  { polygon: rect(13, -17, 10, 14), height: 8.5, heightSource: 'sample' },
-  { polygon: rect(16, 5, 8, 11), height: 6, heightSource: 'sample' },
-  { polygon: rect(-25, 16, 12, 8), height: 7, heightSource: 'sample' },
-  { polygon: rect(-5, -24, 9, 7), height: 7.5, heightSource: 'sample' },
-];
-export const sampleSite = {
-  name: 'Stockholm balcony', subtitle: 'Stockholm, Sweden', lat: 59.3293, lon: 18.0686,
-  timezone: 'Europe/Stockholm', timezoneSource: 'sample', buildings: sampleBuildings, sample: true,
-  climate: { annualLow: -13, monthlyLows: [-11, -11, -6, -2, 4, 9, 13, 11, 6, 2, -3, -8], monthlyConditions: [0, 1, 5, 11, 17, 21, 23, 22, 16, 10, 5, 1].map((daytime) => ({ daytime, hotDay: daytime + 4, showers: .25 })) },
-};
+export const plantCategories = { foliage: 'Plants & herbs', flower: 'Flowers', vegetable: 'Vegetables', fruit: 'Fruit', tree: 'Trees' };
 
 const catalog = [
   { id: 'lavender', name: 'English lavender', type: 'sun', min: 6, ideal: 8, cold: -15, frost: 2, days: [15, 26], habitat: 'dry', pot: .32, note: 'Use sharply draining mix and keep the crown dry.' },
@@ -236,13 +259,22 @@ const catalog = [
   { id: 'chives', name: 'Chives', type: 'part', min: 3.5, ideal: 6, cold: -25, frost: 0, days: [12, 23], pot: .24, note: 'Snip leaves from the outside so the clump can regrow.' },
   { id: 'fern', name: 'Lady fern', type: 'shade', min: 0, ideal: 1, max: 3.5, cold: -25, frost: 1, days: [13, 23], habitat: 'moist', pot: .34, note: 'Pick a sheltered spot and keep the mix slightly moist.' },
   { id: 'hosta', name: 'Compact hosta', type: 'shade', min: 0, ideal: 1.5, max: 4, cold: -25, frost: 2, days: [15, 25], habitat: 'moist', pot: .38, note: 'Give its leaves room to spread in a wide pot.' },
-  { id: 'kale', name: 'Dwarf kale', type: 'part', min: 3.5, ideal: 5.5, cold: null, frost: -2, days: [8, 18], pot: .31, note: 'Choose a compact cultivar and plant a small start.' },
-  { id: 'peas', name: 'Dwarf snap peas', type: 'part', min: 4, ideal: 6, cold: null, frost: 0, days: [8, 18], pot: .27, note: 'Use a compact variety with a short support.' },
+  { id: 'kale', category: 'vegetable', name: 'Dwarf kale', type: 'part', min: 3.5, ideal: 5.5, cold: null, frost: -2, days: [8, 18], pot: .31, note: 'Choose a compact cultivar and plant a small start.' },
+  { id: 'peas', category: 'vegetable', name: 'Dwarf snap peas', type: 'part', min: 4, ideal: 6, cold: null, frost: 0, days: [8, 18], pot: .27, note: 'Use a compact variety with a short support.' },
   { id: 'lemongrass', name: 'Lemongrass', type: 'sun', min: 5, ideal: 8, cold: null, frost: 14, days: [24, 33], habitat: 'moist', pot: .37, note: 'Choose a warm, sunny position and a roomy container.' },
   { id: 'aloe', name: 'Aloe vera', type: 'sun', min: 5, ideal: 7, cold: null, frost: 8, days: [24, 34], habitat: 'dry', pot: .30, note: 'Use a gritty mix and shelter the pot from prolonged rain.' },
+  { id: 'birch', name: 'Silver birch', category: 'tree', kind: 'tree', spread: 7, height: 14, type: 'sun', min: 4, ideal: 7, cold: -29, frost: -3, days: [9, 22], habitat: 'moist', note: 'Allow for the mature canopy and check local planting guidance.' },
+  { id: 'apple', name: 'Dwarf apple tree', category: 'fruit', kind: 'tree', spread: 2.6, height: 3, type: 'sun', min: 6, ideal: 8, cold: -24, frost: -2, days: [10, 23], note: 'Choose a rootstock suited to your space and a compatible pollinator where needed.' },
+  { id: 'lemon', name: 'Meyer lemon tree', category: 'fruit', kind: 'tree', spread: 2.6, height: 3, type: 'sun', min: 6, ideal: 8, cold: -4, frost: 7, days: [19, 30], habitat: 'dry', note: 'Choose a sheltered, sunny spot with freely draining soil.' },
+  { id: 'calendula', name: 'Calendula', category: 'flower', type: 'sun', min: 5, ideal: 7, cold: null, frost: 2, days: [12, 24], pot: .36, note: 'Give plants air circulation and deadhead for a longer display.' },
+  { id: 'coneflower', name: 'Purple coneflower', category: 'flower', type: 'sun', min: 5, ideal: 7, cold: -23, frost: 4, days: [16, 29], pot: .46, note: 'Leave room for the clump to mature in well-drained soil.' },
+  { id: 'strawberry', name: 'Strawberry', category: 'fruit', type: 'sun', min: 6, ideal: 9, cold: -20, frost: 1, days: [13, 24], habitat: 'moist', pot: .40, note: 'Keep the crown at soil level and leave room for runners.' },
+  { id: 'raspberry', name: 'Raspberry', category: 'fruit', kind: 'shrub', spread: .85, height: 1.6, type: 'sun', min: 5.5, ideal: 8, cold: -24, frost: 1, days: [12, 24], habitat: 'moist', note: 'Provide a support and leave room to access the canes.' },
+  { id: 'tomato', name: 'Cherry tomato', category: 'vegetable', type: 'sun', min: 6, ideal: 8, cold: null, frost: 10, days: [21, 31], pot: .56, note: 'Plant out after frost and provide a stake or cage.' },
+  { id: 'lettuce', name: 'Red leaf lettuce', category: 'vegetable', type: 'part', min: 3, ideal: 5, max: 8, cold: null, frost: 1, days: [8, 20], habitat: 'moist', pot: .26, note: 'Choose a cooler spot during warm weather to delay bolting.' },
 ];
 
-export const plantCatalog = Object.fromEntries(catalog.map((plant) => [plant.id, plant]));
+export const plantCatalog = Object.fromEntries(catalog.map((plant) => [plant.id, { category: 'foliage', kind: 'plant', ...plant }]));
 export const lightClass = (hours) => hours >= 6 ? 'sun' : hours >= 3 ? 'part' : 'shade';
 export const lightText = { sun: 'Full sun', part: 'Part sun', shade: 'Shade' };
 
@@ -274,8 +306,8 @@ export function summarizeConditions(records) {
 
 export function recommendPlants(totals, climate, date, space) {
   const { nights, daytime, hotDay, showers } = conditionsFor(climate, date);
-  const cellSize = Math.min(space.width / 3, space.depth / 2);
-  return catalog.map((plant) => {
+  const cellSize = space.garden ? Math.min(space.width, space.depth) : Math.min(space.width / 3, space.depth / 2);
+  return Object.values(plantCatalog).map((plant) => {
     const options = totals.slice(1).map((minutes, index) => {
       const hours = minutes / 60;
       const penalty = Math.max(0, plant.min - hours, hours - (plant.max ?? 24));
@@ -290,11 +322,11 @@ export function recommendPlants(totals, climate, date, space) {
       : plant.habitat === 'dry' ? Math.max(0, showers - .22) * 2.5 : 0;
     const seasonal = coldNight > 0 || coolDay > 4 || hotStress > 3;
     const overwinter = plant.cold != null && Number.isFinite(climate?.annualLow) && climate.annualLow < plant.cold + 4;
-    const fits = cellSize >= plant.pot;
+    const fits = cellSize >= (plant.spread ?? plant.pot);
     const bestLight = options[0];
     const suitable = fits && !seasonal && Boolean(bestLight && bestLight.penalty <= .25);
     const climateNote = coldNight > 0 ? 'Wait for warmer nights' : hotStress > 3 ? 'Wait for cooler weather'
-      : coolDay > 4 ? 'Wait for warmer days' : overwinter ? 'Give the pot winter protection' : '';
+      : coolDay > 4 ? 'Wait for warmer days' : overwinter ? 'Plan for winter protection' : '';
     const score = (bestLight?.score ?? -100) - coldNight * .8 - coolDay * .4 - hotStress * .65 - daytimePenalty
       - habitatPenalty - (overwinter ? .35 : 0) - (fits ? 0 : 6);
     return { ...plant, options, seasonal, overwinter, fits, suitable, climateNote, score };

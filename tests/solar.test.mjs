@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   addDays, bearingVector, clockText, dateAt, dateKey, dayClock, defaultSpace, distanceToPolygon,
-  pointInBuilding, pointInPolygon, receivesSun, rect, sampleSite, spaceGeometry, studyDay, sunPosition,
+  buildingFacades, nearestFacade, pointInBuilding, pointInPolygon, receivesSun, rect, spaceGeometry, studyDay, sunPosition,
 } from '../dist/model.mjs';
 import {
   areaOf, boundsOf, calculateExposure, centerOf, exposureBand, geometryOf, initialPlot, litAt,
@@ -19,8 +19,8 @@ function near(actual, expected, tolerance) {
     `Expected ${actual} to be within ${tolerance} of ${expected}`);
 }
 
-function study(date, site = sampleSite, space = defaultSpace) {
-  return studyDay(date, site, space, spaceGeometry(site.buildings, space));
+function study(date, site = stockholm, space = balconySpace, placement = southPlacement) {
+  return studyDay(date, site, space, spaceGeometry(site.buildings, space, placement));
 }
 
 function footprint(x, y, width, depth, height, attributes = {}) {
@@ -28,7 +28,11 @@ function footprint(x, y, width, depth, height, attributes = {}) {
   return { kind: 'house', points: polygon, polygon, height, ...attributes };
 }
 
-const openStockholm = { ...sampleSite, buildings: [] };
+const openStockholm = { lat: 59.3293, lon: 18.0686, timezone: 'Europe/Stockholm', buildings: [] };
+const hostBuilding = footprint(-4, -3, 8, 6, 9, { id: 'house', host: true });
+const stockholm = { ...openStockholm, buildings: [hostBuilding] };
+const balconySpace = { ...defaultSpace, floor: 3 };
+const southPlacement = { buildingId: hostBuilding.id, facadeId: '0:2', offset: .5 };
 const ground = rect(-10, -10, 20, 20);
 
 function onGround(features, east, south, azimuth, elevation, height) {
@@ -124,9 +128,10 @@ test('reproduces Stockholm sunrise, sunset and noon elevation around both solsti
 });
 
 test('changes exposure with the season in both hemispheres', () => {
-  const sydney = { lat: -33.8688, lon: 151.2093, timezone: 'Australia/Sydney', buildings: [] };
-  const australWinter = study(juneSolstice, sydney);
-  const australSummer = study(decemberSolstice, sydney);
+  const sydney = { lat: -33.8688, lon: 151.2093, timezone: 'Australia/Sydney', buildings: [hostBuilding] };
+  const northPlacement = { ...southPlacement, facadeId: '0:0' };
+  const australWinter = study(juneSolstice, sydney, balconySpace, northPlacement);
+  const australSummer = study(decemberSolstice, sydney, balconySpace, northPlacement);
   assert.ok(australSummer.sunset - australSummer.sunrise > australWinter.sunset - australWinter.sunrise + 240);
   assert.ok(australSummer.totals[0] > australWinter.totals[0] + 240);
   const summer = study(juneSolstice);
@@ -137,7 +142,7 @@ test('changes exposure with the season in both hemispheres', () => {
 });
 
 test('reports polar night and midnight sun without fabricated horizon crossings', () => {
-  const tromso = { lat: 69.6492, lon: 18.9553, timezone: 'Europe/Oslo', buildings: [] };
+  const tromso = { lat: 69.6492, lon: 18.9553, timezone: 'Europe/Oslo', buildings: [hostBuilding] };
   const winter = study(decemberSolstice, tromso);
   const summer = study(juneSolstice, tromso);
   assert.equal(winter.polar, 'Below horizon');
@@ -150,32 +155,57 @@ test('reports polar night and midnight sun without fabricated horizon crossings'
   assert.deepEqual(summer.totals, Array(7).fill(1440));
 });
 
-test('anchors a balcony to the chosen host facade and spaces the planting positions', () => {
-  const house = footprint(-4, -3, 8, 6, 9, { host: true });
-  const space = { ...defaultSpace, facing: 90, floor: 3 };
-  const geo = spaceGeometry([house], space);
+test('anchors a balcony to the chosen facade and distributes the light samples', () => {
+  const house = hostBuilding;
+  const space = balconySpace;
+  const geo = spaceGeometry([house], space, { ...southPlacement, facadeId: '0:1' });
   assert.equal(geo.host, house);
   near(geo.height, 9.28, 1e-9);
   near(geo.facing[0], 1, 1e-9);
   near(geo.facing[1], 0, 1e-9);
-  near(geo.anchor[0], 4.12, 1e-9);
+  near(geo.anchor[0], 4.08, 1e-9);
   assert.equal(geo.zones.length, 6);
   assert.ok(geo.zones.every((point) => point[0] > 4));
   near(geo.zones[1][1] - geo.zones[0][1], space.width / 3, 1e-9);
   assert.ok(geo.zones[3][0] > geo.zones[0][0]);
 });
 
-test('checks sunlight through window orientation, cover and competing building heights', () => {
-  const space = { ...defaultSpace, facing: 180, floor: 0, kind: 'window', cover: false };
-  const geo = spaceGeometry([], space);
+test('does not estimate balcony exposure until a facade and floor are explicitly assigned', () => {
+  assert.equal(spaceGeometry(stockholm.buildings, balconySpace), null);
+  assert.equal(spaceGeometry(stockholm.buildings, defaultSpace, southPlacement), null);
+  assert.equal(spaceGeometry(stockholm.buildings, balconySpace, { ...southPlacement, buildingId: 'removed' }), null);
+  const daily = studyDay(juneSolstice, stockholm, defaultSpace, null);
+  assert.deepEqual(daily.totals, []);
+  assert.ok(daily.sunset > daily.sunrise);
+});
+
+test('snaps to different facade sides, clamps the width at corners, and respects a courtyard', () => {
+  const facades = buildingFacades(hostBuilding);
+  for (const [coordinates, bearing] of [[[-1, -3.1], 0], [[4.1, 0], 90], [[1, 3.1], 180], [[-4.1, 0], 270]]) {
+    const { facadeId } = nearestFacade(facades, coordinates, 2.5, 1);
+    assert.equal(facades.find(({ id }) => id === facadeId).bearing, bearing);
+  }
+  assert.equal(nearestFacade(facades, [0, 0], 2.5, 1), null);
+  assert.equal(nearestFacade(facades, [4.1, 0], 10), null);
+  near(nearestFacade(facades, [-4, -3], 2.5).offset, 1.25 / 8, 1e-9);
+  const courtyard = { ...hostBuilding, polygon: [...hostBuilding.polygon].reverse(), holes: [rect(-2, -2, 4, 4)] };
+  const geo = spaceGeometry([courtyard], balconySpace, { ...southPlacement, facadeId: '1:0' });
+  assert.equal(geo.facade.courtyard, true);
+  assert.equal(geo.facade.bearing, 180);
+  assert.equal(pointInBuilding(geo.center, courtyard), false);
+});
+
+test('accounts for the host wall, balcony cover, and competing building heights', () => {
+  const space = { ...defaultSpace, floor: 0 };
+  const geo = spaceGeometry([hostBuilding], space, southPlacement);
   const direction = { azimuth: 180, elevation: 25 };
   const sample = (solar, buildings = [], height = geo.height, config = space) =>
-    receivesSun(geo.center, height, solar, buildings, geo, config);
+    receivesSun(geo.center, height, solar, [hostBuilding, ...buildings], geo, config);
   assert.equal(sample(direction), true);
   assert.equal(sample({ ...direction, azimuth: 0 }), false);
   assert.equal(sample({ ...direction, elevation: 0 }), false);
-  assert.equal(sample(direction, [footprint(-2, 4, 4, 2, 5)]), false);
-  assert.equal(sample(direction, [footprint(-2, 4, 4, 2, 5)], 7), true);
+  assert.equal(sample(direction, [footprint(-2, 6, 4, 2, 5)]), false);
+  assert.equal(sample(direction, [footprint(-2, 6, 4, 2, 5)], 7), true);
   assert.equal(sample({ ...direction, elevation: 80 }, [], geo.height, { ...space, cover: true }), false);
   assert.equal(sample(direction, [], geo.height, { ...space, cover: true }), true);
 });
@@ -208,16 +238,10 @@ test('validates practical plot outlines and rejects invalid or crossed vertices'
   assert.match(outlineIssue([[0, 0], [1, 0]]), /3 and 100/);
 });
 
-test('keeps the measured sample plan and the mapped building-derived study outline distinct', () => {
-  const sample = initialPlot(sampleSite);
-  assert.equal(sample.boundaryType, 'Reference outline');
-  near(areaOf(sample.boundary), 2140.3, .1);
-  near(areaOf(geometryOf(sample.features.find(({ id }) => id === 'garage'))), 61.2, .001);
-  assert.ok(sample.features.some(({ kind }) => kind === 'hedge'));
-  assert.ok(sample.features.some(({ kind }) => kind === 'tree'));
-
+test('starts with no features and derives the addressed study outline from mapped buildings', () => {
+  assert.deepEqual(initialPlot({ buildings: [] }).features, []);
   const host = footprint(-3, -2, 6, 4, 9, { host: true, minHeight: 2, holes: [rect(-1, -1, 2, 2)] });
-  const live = initialPlot({ sample: false, buildings: [host, footprint(5, 5, 2, 2, 6)] });
+  const live = initialPlot({ buildings: [host, footprint(5, 5, 2, 2, 6)] });
   assert.equal(live.boundaryType, 'Estimated study outline');
   assert.equal(live.features[0].label, 'Address building');
   assert.equal(live.features[0].minHeight, 2);
@@ -262,10 +286,10 @@ test('grids only open ground within the property and keeps a courtyard sample', 
 });
 
 test('captures seasonal changes in a representative planting zone and categorizes exposure', () => {
-  const plot = initialPlot(sampleSite);
-  const zone = plot.features.find(({ id }) => id === 'kitchen');
-  const summer = zoneCells(calculateExposure(plot, juneSolstice, sampleSite), zone);
-  const winter = zoneCells(calculateExposure(plot, decemberSolstice, sampleSite), zone);
+  const zone = { id: 'bed', kind: 'bed', x: 0, y: 1, width: 10, depth: 8 };
+  const plot = { boundary: ground, features: [zone] };
+  const summer = zoneCells(calculateExposure(plot, juneSolstice, openStockholm), zone);
+  const winter = zoneCells(calculateExposure(plot, decemberSolstice, openStockholm), zone);
   assert.ok(summer.length > 100 && winter.length === summer.length);
   assert.ok(summer.every(({ x, y }) => pointInPolygon([x, y], geometryOf(zone))));
   const average = (cells) => cells.reduce((sum, { minutes }) => sum + minutes, 0) / cells.length;

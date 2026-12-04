@@ -1,5 +1,5 @@
-import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=garden-release';
-import { projectFromSite } from './streets.mjs';
+import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=facade';
+import { projectFromSite } from './streets.mjs?v=facade';
 import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs';
 
 const geocoder = 'https://photon.komoot.io/api/';
@@ -206,7 +206,6 @@ export async function enrichLocation(site) {
     timezone: weather.value?.timezone ?? 'UTC',
     timezoneSource: weather.value?.timezone ? 'Open-Meteo' : 'fallback',
     elevation: Number.isFinite(weather.value?.elevation) ? weather.value.elevation : null,
-    sample: false,
   };
   if (!result.buildingsUnavailable && !result.streetsUnavailable && !result.streetsPartial && result.climate && result.timezoneSource !== 'fallback') locationCache.set(key, result);
   return { ...site, ...result };

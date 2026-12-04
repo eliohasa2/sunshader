@@ -16,10 +16,10 @@ test('nearby street names deduplicate by name, measuring from line segments rath
   assert.deepEqual(names[0].point, [0, -14]);
 });
 
-test('the signed projection wraps the date line and illustrative streets are clearly labeled', () => {
+test('the signed projection wraps the date line without creating streets for an unmapped address', () => {
   const [x, y] = projectFromSite({ lat: 0, lon: 179.9999 }, -179.9999, .0001);
   assert.ok(Math.abs(x - 22.264) < .001);
   assert.ok(Math.abs(y + 11.1132) < .001);
-  assert.ok(siteStreets({ sample: true }).filter(({ name }) => name).every(({ name }) => name.startsWith('Sample ')));
+  assert.deepEqual(siteStreets({}), []);
   assert.deepEqual(siteStreets({ streetsUnavailable: true }), []);
 });

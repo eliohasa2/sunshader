@@ -1,5 +1,5 @@
-import { nearbyStreetNames, siteStreets, streetStyles } from './streets.mjs';
-import { paintStreetContext } from './street-view.mjs';
+import { nearbyStreetNames, siteStreets, streetStyles } from './streets.mjs?v=facade';
+import { paintStreetContext } from './street-view.mjs?v=facade';
 
 const $ = (id) => document.getElementById(id);
 const meters = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 });
@@ -19,18 +19,12 @@ export function mountNeighborhood() {
   function updateStreets() {
     const source = $('street-source');
     list.replaceChildren();
-    if (site.sample) {
-      $('street-address').textContent = 'Reference plot';
-      source.textContent = 'Illustrative access streets and footpaths.';
-    } else {
-      $('street-address').textContent = site.street ?? (named[0]?.name || site.name);
-      source.textContent = site.streetsUnavailable ? 'Street data is temporarily unavailable.'
-        : site.streetsPartial ? 'Partial street coverage from OpenStreetMap.'
-        : named.length ? 'Street names and centerlines from OpenStreetMap.'
-        : streets.length ? 'Mapped streets are present without names in this area.' : 'No mapped street centerlines were found nearby.';
-    }
-    canvas.setAttribute('aria-label', site.sample ? 'Illustrative plan of streets near the reference plot'
-      : `Street context for ${site.name}. ${named.length} named streets nearby.`);
+    $('street-address').textContent = site.street ?? (named[0]?.name || site.name);
+    source.textContent = site.streetsUnavailable ? 'Street data is temporarily unavailable.'
+      : site.streetsPartial ? 'Partial street coverage from OpenStreetMap.'
+      : named.length ? 'Street names and centerlines from OpenStreetMap.'
+      : streets.length ? 'Mapped streets are present without names in this area.' : 'No mapped street centerlines were found nearby.';
+    canvas.setAttribute('aria-label', `Street context for ${site.name}. ${named.length} named streets nearby.`);
     const addressStreet = named.find(({ name }) => name === site.street);
     const nearby = addressStreet ? [addressStreet, ...named.filter((street) => street !== addressStreet)] : named;
     for (const street of nearby.slice(0, 5)) {
@@ -43,7 +37,7 @@ export function mountNeighborhood() {
       title.textContent = street.name;
       kind.textContent = streetStyles[street.kind].label;
       distance.className = 'street-distance';
-      distance.textContent = site.sample ? 'Sample' : `${meters.format(street.distance)} m`;
+      distance.textContent = `${meters.format(street.distance)} m`;
       button.append(title, kind, distance);
       button.addEventListener('click', () => {
         selected = selected?.name === street.name ? null : street;
@@ -51,7 +45,7 @@ export function mountNeighborhood() {
       });
       list.append(button);
     }
-    $('street-distance-note').hidden = site.sample || !named.length;
+    $('street-distance-note').hidden = !named.length;
     renderSelected();
   }
   new ResizeObserver(draw).observe(canvas);
@@ -60,7 +54,7 @@ export function mountNeighborhood() {
       if (site === next) return;
       site = next;
       streets = siteStreets(site);
-      named = nearbyStreetNames(streets, site.sample ? [25, 16] : [0, 0]);
+      named = nearbyStreetNames(streets);
       selected = null;
       updateStreets();
     },

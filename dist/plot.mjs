@@ -1,8 +1,8 @@
-import { clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=garden-release';
+import { clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=facade';
 import { areaOf, boundsOf, calculateExposure, centerOf, featureTypes, geometryOf, initialPlot,
-  isPlantablePoint, outlineIssue, preparePlot, sampleInterval, zoneCells } from './plot-model.mjs';
-import { paintPlot } from './plot-view.mjs?v=garden-release';
-import { siteStreets } from './streets.mjs';
+  hasGardenRoom, outlineIssue, preparePlot, sampleInterval, zoneCells } from './plot-model.mjs?v=facade';
+import { paintPlot } from './plot-view.mjs?v=facade';
+import { siteStreets } from './streets.mjs?v=facade';
 import { bindPlantDrag } from './plant-visual.mjs?v=garden-release';
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +16,7 @@ const toHours = (minutes) => {
   return remainder ? `${hours} h ${remainder} min` : `${hours} h`;
 };
 const rounded = (value) => Math.round(value * 100) / 100;
-const locationKey = (site) => `sunshader.property.v1.${site.sample ? 'reference' : `${site.lat.toFixed(5)},${site.lon.toFixed(5)}`}`;
+const locationKey = (site) => `sunshader.property.v1.${site.lat.toFixed(5)},${site.lon.toFixed(5)}`;
 const readablePoints = (points) => points.map(([x, y]) => `${rounded(x)}, ${rounded(y)}`).join('\n');
 
 function parsePoints(text) {
@@ -51,11 +51,11 @@ function loadPlot(site) {
     if (source && Array.isArray(source.boundary) && !outlineIssue(source.boundary)
       && typeof source.boundaryType === 'string' && Array.isArray(source.features) && source.features.length <= 280
       && source.features.every(validFeature)) return source;
-  } catch { /* The reference or mapped plan is available when browser storage is disabled. */ }
+  } catch { /* The mapped plan is available when browser storage is disabled. */ }
   return initialPlot(site);
 }
 
-export function mountPlot({ changeDate, changeTime, toggleTime }) {
+export function mountPlot({ changeDate, changeTime, toggleTime, onExposure, onBuildings }) {
   const canvas = $('plot-canvas');
   const map = $('plot-map');
   const featureDialog = $('plot-feature-dialog');
@@ -114,7 +114,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
     $('plot-undo').hidden = !active?.points?.length;
     if (!active) return;
     $('plot-mode-instruction').textContent = active.kind === 'move' ? `Click the new center of ${active.item.label}.`
-      : `Click perimeter corners in order. ${active.points.length} placed.`;
+      : active.kind === 'plant' ? `Click open ground for ${active.plant.name}.` : `Click perimeter corners in order. ${active.points.length} placed.`;
   }
   function startOperation(operation) {
     state.operation = { ...operation, previousMode: state.mode };
@@ -138,9 +138,10 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
     calculate();
     roster();
     queuePaint();
+    onBuildings?.(buildings());
   }
   function updateSource() {
-    $('plot-source').textContent = `${plot.boundaryType}${study.site.sample && plot.boundaryType === 'Reference outline' ? ' · approximate dimensions' : ''}`;
+    $('plot-source').textContent = plot.boundaryType;
   }
   function summary() {
     if (!plot) return;
@@ -171,6 +172,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
   function scheduleResult(result, generation) {
     if (generation !== requestID) return;
     exposure = result;
+    onExposure?.(result, prepared);
     summary();
     showDetails();
     queuePaint();
@@ -181,6 +183,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
     currentKey = key;
     const generation = ++requestID;
     exposure = null;
+    onExposure?.(null, prepared);
     exposureError = false;
     summary();
     showDetails();
@@ -199,7 +202,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
     if (typeof Worker === 'function') {
       worker?.terminate();
       try {
-        worker = new Worker(new URL('./plot-worker.mjs', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./plot-worker.mjs?v=facade', import.meta.url), { type: 'module' });
         worker.onmessage = ({ data }) => {
           if (data.error) fallback();
           else scheduleResult(data.result, data.id);
@@ -260,8 +263,8 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
         panel.append(el('p', `${reading} of direct sun`, 'plot-detail-metric'));
         if (isZone(item) && !state.inspection) {
           const { minX, minY, maxX, maxY } = featureBounds(item);
-          suggestions(panel, cells, { width: (maxX - minX) * 3, depth: (maxY - minY) * 2 });
-        } else suggestions(panel, cells, { width: 3, depth: 2 });
+          suggestions(panel, cells, { width: maxX - minX, depth: maxY - minY, garden: true });
+        } else suggestions(panel, cells, { width: 1.1, depth: 1.1, garden: true });
       }
     }
     if (active) [...panel.querySelectorAll('button')].find((control) => control.textContent === active)?.focus({ preventScroll: true });
@@ -276,21 +279,10 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
     }
     const list = el('ul', null, 'plot-plant-list');
     for (const plant of ranked) {
-      const available = ({ x, y }) => isPlantablePoint(prepared, x, y) && !plot.features.some((item) => item.kind === 'plant'
-        && Math.hypot(item.x - x, item.y - y) < .24);
+      const available = ({ x, y }) => hasGardenRoom(prepared, x, y, plant.spread ?? plant.pot);
       const point = plant.options.find(({ index, penalty }) => penalty <= .25 && available(cells[index]));
       const line = el('li');
       const name = el('div'); name.append(el('strong', plant.name), el('span', point ? `${toHours(cells[point.index].minutes)} at suggested spot` : 'Drag to an open spot'));
-      function place(x, y) {
-        if (!available({ x, y })) { status(`Choose open ground inside the boundary for ${plant.name}.`); return; }
-        if (plot.features.length >= 280) { status('Remove a feature to make room for a new plant.'); return; }
-        const marker = { id: crypto.randomUUID(), kind: 'plant', plantId: plant.id, label: plant.name,
-          x, y, width: plant.pot, depth: plant.pot, height: 0, angle: 0, source: 'Placed plant' };
-        plot.features.push(marker);
-        state.selected = marker.id;
-        changed(`Placed ${plant.name}.`);
-        focusFeature(marker.id);
-      }
       function dropPoint(event) {
         if (!event || !painterView || state.mode === '3d') return null;
         const bounds = canvas.getBoundingClientRect();
@@ -305,12 +297,12 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
         choose() {
           if (!point) { status('Drag to a different open spot on the map.'); return; }
           const { x, y } = cells[point.index];
-          place(x, y);
+          placeGardenPlant(plant, x, y);
         },
         highlight: (event) => map.classList.toggle('plant-drop-target', Boolean(dropPoint(event))),
         drop(event) {
           const point = dropPoint(event);
-          if (point) place(...point);
+          if (point) placeGardenPlant(plant, ...point);
           else if (state.mode === '3d') status('Switch to a 2D view to drag a plant onto the map.');
         },
       });
@@ -408,8 +400,8 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
     const error = !draft.label ? 'Give the feature a name.' : points ? outlineIssue(points) : '';
     $('plot-feature-error').textContent = error;
     if (error) return;
-    const { id = crypto.randomUUID(), holes, minHeight, host } = editor;
-    const item = { ...draft, id, host, source: editor.source === 'Mapped footprint' ? 'Edited mapped footprint' : 'User-defined feature' };
+    const { id = crypto.randomUUID(), holes, minHeight, host, plantId } = editor;
+    const item = { ...draft, id, host, plantId, source: editor.source === 'Mapped footprint' ? 'Edited mapped footprint' : 'User-defined feature' };
     if (points) item.points = points;
     if (points === editor.points && holes?.length) item.holes = holes;
     if (minHeight > 0 && minHeight < item.height && featureTypes[item.kind].solid) item.minHeight = minHeight;
@@ -507,13 +499,40 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
     candidates.sort((a, b) => areaOf(a.points) - areaOf(b.points));
     return candidates[0];
   }
+  function buildings() {
+    if (!prepared) return [];
+    return prepared.solids.map((item) => ({ id: item.id, label: item.label, polygon: item.points,
+      holes: item.holes, height: item.height, minHeight: item.minHeight, host: item.host,
+      canHaveBalcony: item.kind === 'house' || item.kind === 'garage' }));
+  }
+  function placeGardenPlant(plant, x, y) {
+    const spread = plant.spread ?? plant.pot;
+    if (!hasGardenRoom(prepared, x, y, spread)) {
+      status(`${plant.name} needs ${number.format(spread)} m of clear space inside the outline.`);
+      if (state.operation?.kind === 'plant') $('plot-mode-instruction').textContent = 'Choose a spot with enough clear ground.';
+      return;
+    }
+    if (plot.features.length >= 280) { status('Remove a feature to make room for a new plant.'); return; }
+    const operation = state.operation;
+    if (operation?.kind === 'plant') {
+      state.operation = null;
+      syncOperation();
+      mode(operation.previousMode, operation.previousMode === '3d');
+    }
+    const marker = { id: crypto.randomUUID(), kind: plant.kind, plantId: plant.id, label: plant.name,
+      x, y, width: spread, depth: spread, height: plant.height ?? 0, angle: 0, source: 'Placed plant' };
+    plot.features.push(marker);
+    state.selected = marker.id;
+    changed(`Placed ${plant.name}.`);
+    focusFeature(marker.id);
+  }
   function translated(item, dx, dy) {
     const translate = (points) => points.map(([x, y]) => [rounded(x + dx), rounded(y + dy)]);
     if (item.points) return { ...item, points: translate(item.points), holes: item.holes?.map(translate) };
     return { ...item, x: rounded(item.x + dx), y: rounded(item.y + dy) };
   }
   function move(item, preview) {
-    if (item.kind === 'plant' && !isPlantablePoint(prepared, preview.x, preview.y)) {
+    if (item.plantId && !hasGardenRoom(prepared, preview.x, preview.y, Math.min(item.width, item.depth), item.id)) {
       status('Move the plant to open ground inside the boundary.');
       queuePaint();
       return;
@@ -532,6 +551,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
       if (operation.points.length < 100) operation.points.push(at);
       syncOperation(); queuePaint(); return;
     }
+    if (operation?.kind === 'plant') { placeGardenPlant(operation.plant, ...at); return; }
     if (operation?.kind === 'move') {
       const { item } = operation;
       const [x, y] = centerOf(geometryOf(item));
@@ -602,6 +622,11 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
   });
   new ResizeObserver(queuePaint).observe(canvas);
   return {
+    buildings,
+    beginPlant(plant) {
+      startOperation({ kind: 'plant', plant });
+      document.getElementById('property').scrollIntoView({ block: 'start' });
+    },
     update(next) {
       if (!loaded || study.site !== next.site) {
         plot = loadPlot(next.site);
@@ -615,8 +640,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime }) {
         currentKey = null;
         fit();
         syncOperation();
-        status(next.site.sample ? 'Reference layout reconstructed from the screenshots. Dimensions, heights and north alignment are approximate.'
-          : `${plot.boundaryType}. Edit it using your measurements. Building data is based on available mapped footprints.`);
+        status(`${plot.boundaryType}. Edit it using your measurements. Building data is based on available mapped footprints.`);
       }
       study = next;
       const key = dateKey(next.date).slice(5);

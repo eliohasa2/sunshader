@@ -1,4 +1,4 @@
-import { bearingVector, clamp, dayClock, pointInPolygon, radians, rect, sunPosition } from './model.mjs';
+import { bearingVector, clamp, dayClock, pointInPolygon, radians, rect, sunPosition } from './model.mjs?v=facade';
 
 export const featureTypes = {
   house: { label: 'House', dimensions: [12, 9, 6], solid: true },
@@ -69,41 +69,9 @@ export function outlineIssue(points) {
   return '';
 }
 
-function item(id, label, kind, x, y, width, depth, height, angle = 0) {
-  return { id, label, kind, x, y, width, depth, height, angle, source: 'Reference layout' };
-}
-
-function samplePlot() {
-  return {
-    boundary: [[0, 0], [48.64, .13], [48.1, 44.327], [.03, 44.327]], boundaryType: 'Reference outline',
-    features: [
-      { id: 'house', label: 'House', kind: 'house', points: [[20.95, 6.2], [37.2, 6.24], [37.09, 16.34], [27.42, 16.34], [27.32, 11.6], [20.95, 11.42]], height: 6.2, source: 'Reference layout' },
-      item('garage', 'Garage', 'garage', 10.02, 11.1, 6, 10.2, 3.3),
-      item('glass', 'Greenhouse', 'greenhouse', 38.22, 14.82, 2.22, 3.07, 2.4),
-      item('west-hedge', 'West hedge', 'hedge', .02, 24.44, 39.9, .8, 2, 90),
-      item('corner-hedge', 'Corner hedge', 'hedge', 3.18, 2.28, 8.18, .8, 2, -37),
-      item('north-hedge', 'North hedge', 'hedge', 39.62, .18, 11.5, .76, 1.8),
-      item('east-hedge', 'East hedge', 'hedge', 48.21, 28.95, 30.6, .77, 2, 91),
-      item('japanese', 'Japanese garden', 'garden', 24.96, 2.72, 8.02, 4.29, 0),
-      item('kitchen', 'Kitchen garden', 'bed', 37.72, 39.89, 20.25, 8.474, 0),
-      item('walk', 'Entry path', 'path', 30.23, 3.26, 2.04, 5.94, 0),
-      item('drive', 'Driveway', 'patio', 4.04, 11.1, 5.98, 10.2, 0),
-      item('rowan', 'Rowan', 'tree', 25.32, 42.64, 5.02, 5.02, 7.5),
-      item('tree', 'Garden tree', 'tree', 3.68, 20.53, 3.03, 3.03, 5),
-      item('elder', 'Elder', 'shrub', 46.71, .44, 1.71, 1.71, 2.5),
-      item('blueberry', 'Blueberries', 'shrub', 45.96, 3.66, 1.7, 1.7, 1.45),
-      item('blueberry2', 'Blueberries', 'shrub', 47.76, 2.96, 1.17, 1.17, 1.4),
-      item('blackcurrant', 'Blackcurrants', 'shrub', 47.76, 5.02, 1.23, 1.23, 1.35),
-      item('redcurrant', 'Redcurrants', 'shrub', 46.22, 7.04, 1.23, 1.23, 1.35),
-      item('raspberry', 'Raspberries', 'shrub', 38.1, 16.87, 1.25, .6, 1.4),
-    ],
-  };
-}
-
 export function initialPlot(site) {
-  if (site.sample) return samplePlot();
   const features = site.buildings.map((building, index) => ({
-    id: `building-${index}`, label: building.host ? 'Address building' : `Nearby building ${index + 1}`,
+    id: `building-${index}`, label: building.host ? building.assignment === 'Nearest mapped facade' ? 'Closest mapped building' : 'Address building' : `Nearby building ${index + 1}`,
     kind: 'house', height: building.height, minHeight: building.minHeight, points: building.polygon,
     holes: building.holes, source: 'Mapped footprint', host: Boolean(building.host),
   }));
@@ -225,6 +193,19 @@ export function calculateExposure(plot, date, site) {
 export function isPlantablePoint(plot, x, y) {
   return pointInPolygon([x, y], plot.boundary)
     && !plot.solids.some((item) => (item.minHeight ?? 0) <= .12 && insideSolid([x, y], item));
+}
+
+export function hasGardenRoom(plot, x, y, spread, excludeId) {
+  if (!isPlantablePoint(plot, x, y)) return false;
+  const radius = spread / 2;
+  if (radius > .15) {
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      if (!isPlantablePoint(plot, x + Math.cos(angle) * radius, y + Math.sin(angle) * radius)) return false;
+    }
+  }
+  return !plot.features.some((item) => item.id !== excludeId && featureTypes[item.kind].crown
+    && Math.hypot(item.x - x, item.y - y) < radius + Math.min(item.width, item.depth) / 2);
 }
 
 export function zoneCells(exposure, feature, plot) {

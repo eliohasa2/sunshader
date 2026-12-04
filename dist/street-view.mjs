@@ -1,4 +1,4 @@
-import { nearbyStreetNames, streetStyles } from './streets.mjs';
+import { nearbyStreetNames, streetStyles } from './streets.mjs?v=facade';
 
 let colors;
 function theme() {
@@ -92,10 +92,10 @@ export function paintStreetContext(canvas, { site, streets, selected }) {
   context.fillStyle = color['street-bg'];
   context.fillRect(0, 0, width, height);
   const selectedStreet = nearbyStreetNames(streets).find(({ name }) => name === selected);
-  const center = site.sample ? [25, 16] : selectedStreet ? selectedStreet.point.map((value) => value * .48) : [0, 0];
-  const scale = Math.min(width, height) / (site.sample ? 107 : 265);
+  const center = selectedStreet ? selectedStreet.point.map((value) => value * .48) : [0, 0];
+  const scale = Math.min(width, height) / 265;
   const project = (x, y) => [width / 2 + (x - center[0]) * scale, height / 2 + (y - center[1]) * scale];
-  const spacing = (site.sample ? 10 : 25) * scale;
+  const spacing = 25 * scale;
   context.strokeStyle = color['street-grid'];
   context.lineWidth = .55;
   for (let x = (width / 2 - center[0] * scale) % spacing; x < width; x += spacing) {
@@ -104,20 +104,14 @@ export function paintStreetContext(canvas, { site, streets, selected }) {
   for (let y = (height / 2 - center[1] * scale) % spacing; y < height; y += spacing) {
     context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke();
   }
-  for (const building of site.sample ? [] : site.buildings) {
+  for (const building of site.buildings) {
     path(context, building.polygon, project, true);
     context.fillStyle = building.host ? color['street-selection'] : color['street-building'];
     context.fill();
   }
-  if (site.sample) {
-    path(context, [[0, 0], [48.64, .13], [48.1, 44.327], [.03, 44.327]], project, true);
-    context.fillStyle = color['street-selection']; context.fill();
-    path(context, [[20.95, 6.2], [37.2, 6.24], [37.09, 16.34], [27.42, 16.34], [27.32, 11.6], [20.95, 11.42]], project, true);
-    context.fillStyle = color['street-building']; context.fill();
-  }
   drawStreetLines(context, streets, project, scale, selected);
   drawStreetLabels(context, streets, project, { width, height, center, small: true, selected });
-  const pin = project(...(site.sample ? [25, 20] : [0, 0]));
+  const pin = project(0, 0);
   context.beginPath(); context.arc(...pin, 5, 0, Math.PI * 2);
   context.fillStyle = color['street-pin']; context.strokeStyle = color['street-paper']; context.lineWidth = 2;
   context.fill(); context.stroke();
@@ -126,7 +120,7 @@ export function paintStreetContext(canvas, { site, streets, selected }) {
   context.fillText('N', 12, 19);
   context.beginPath(); context.moveTo(16, 24); context.lineTo(16, 39); context.moveTo(12, 28); context.lineTo(16, 24); context.lineTo(20, 28);
   context.strokeStyle = color['street-note']; context.lineWidth = 1; context.stroke();
-  const meters = site.sample ? 10 : 40, end = width - 13, base = height - 19;
+  const meters = 40, end = width - 13, base = height - 19;
   context.textAlign = 'center';
   context.fillText(`${meters} m`, end - meters * scale / 2, base - 4);
   context.beginPath(); context.moveTo(end - meters * scale, base - 2); context.lineTo(end - meters * scale, base + 3);

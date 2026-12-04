@@ -1,7 +1,7 @@
-import { bearingVector, clamp, plantCatalog } from './model.mjs?v=garden-release';
+import { bearingVector, clamp, plantCatalog } from './model.mjs?v=facade';
 import { plantCutout } from './plant-visual.mjs?v=garden-release';
-import { drawStreetLabels, drawStreetLines } from './street-view.mjs';
-import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs';
+import { drawStreetLabels, drawStreetLines } from './street-view.mjs?v=facade';
+import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs?v=facade';
 
 const colorKeys = ['plot-paper', 'plot-grid', 'plot-grid-major', 'plot-lawn', 'plot-lawn-3d', 'plot-earth',
   'plot-boundary', 'plot-boundary-halo', 'plot-shadow', 'plot-night', 'plot-ink', 'plot-text-halo', 'plot-muted', 'plot-select',
@@ -26,8 +26,8 @@ function plantSymbol(ctx, view, feature, redraw) {
   }
   const artwork = plantArtwork.get(id);
   if (!artwork.complete || !artwork.naturalWidth) return false;
-  const [x, y] = view.project(feature.x, feature.y, view.top ? 0 : .57);
-  const size = Math.max(19, view.scale * feature.width * 1.8);
+  const [x, y] = view.project(feature.x, feature.y, view.top ? 0 : Math.max(.32, feature.height * .57));
+  const size = Math.max(19, view.scale * feature.width * (feature.kind === 'plant' ? 1.8 : 1.07));
   ctx.drawImage(artwork, x - size / 2, y - size / 2, size, size);
   return true;
 }
@@ -184,7 +184,7 @@ function solid(ctx, paint, view, feature, solar, selected) {
 }
 
 function vegetation(ctx, paint, view, feature, selected, redraw) {
-  if (feature.kind === 'plant' && plantSymbol(ctx, view, feature, redraw)) return;
+  if (feature.plantId && plantSymbol(ctx, view, feature, redraw)) return;
   const { x, y, height, width, depth, kind } = feature;
   const top = kind === 'plant' ? .85 : height;
   const low = kind === 'tree' ? height * .28 : 0;
@@ -229,7 +229,6 @@ function drawLabel(ctx, paint, view, feature, selected, canvasWidth) {
   if (source === 'Mapped footprint' && !host && !selected) return;
   if (!selected && (kind === 'plant' || kind === 'shrub' || kind === 'path' || kind === 'patio') && typeScale < 11) return;
   if (!selected && !host && typeScale < 5 && !zone && !structure) return;
-  if (kind === 'shrub' && !selected && id === 'blueberry2') return;
   const measure = linear ? `${number.format(feature.width)} m` : zone || structure || selected ? `${number.format(areaOf(points))} m²` : '';
   ctx.font = `${selected ? 750 : 650} ${selected ? 12 : 11}px ${palette.font}`;
   ctx.textAlign = 'center';
@@ -298,7 +297,7 @@ export function paintPlot(canvas, { plot, exposure, solar, mode, selected, inspe
     drawGrid(ctx, width, height, view);
     if (mode === 'plan' && streets.length) drawStreetLines(ctx, streets, view.project, view.scale);
     drawFeature2d(paint, features, selected);
-    for (const feature of features) if (feature.kind === 'plant') plantSymbol(ctx, view, feature, redraw);
+    for (const feature of features) if (feature.plantId) plantSymbol(ctx, view, feature, redraw);
   } else {
     paint.polygon(plot.boundary.map(([x, y]) => [x, y, -.34]), { fill: 'earth', stroke: 'earth' });
     paint.polygon(plot.boundary, { fill: 'lawn-3d' });

@@ -1,4 +1,4 @@
-import { bearingVector, clamp, dot, radians, receivesSun, rect, shift } from './model.mjs';
+import { bearingVector, clamp, dot, radians, receivesSun, shift } from './model.mjs?v=facade';
 
 const colorNames = [
   'model', 'grid', 'green', 'panel', 'muted', 'gold', 'gold-ink', 'gold-bright', 'mint-line',
@@ -67,36 +67,20 @@ function shapePainter(context, project) {
   return { path, shape, line, ground, roof };
 }
 
-function projector(width, height, site, geometry, zoom, top) {
-  const subject = geometry.host?.polygon.flatMap(([x,y]) => [Math.abs(x), Math.abs(y)]) ?? [8];
-  const range = site.sample ? 32 : clamp(Math.max(...subject) + 22, 32, 90);
+function projector(width, height, geometry, zoom, top) {
+  const polygon = geometry.host.polygon;
+  const center = polygon.reduce(([x, y], point) => [x + point[0] / polygon.length, y + point[1] / polygon.length], [0, 0]);
+  const subject = polygon.flatMap(([x, y]) => [Math.abs(x - center[0]), Math.abs(y - center[1])]);
+  const range = clamp(Math.max(...subject) + 22, 32, 90);
   const base = Math.min(width / (range * (width < 490 ? 1.22 : 1.58)), height / (range * 1.13));
   const scale = base * zoom * (top ? .78 : 1);
   const mapOrigin = [width * .5, height * (top ? .5 : .57)];
-  const project = (x, y, z = 0) => top ? [mapOrigin[0] + x * scale, mapOrigin[1] + y * scale]
-    : [mapOrigin[0] + (x - y) * scale * .78, mapOrigin[1] + ((x + y) * .405 - z * .86) * scale];
+  const project = (x, y, z = 0) => {
+    const dx = x - center[0], dy = y - center[1];
+    return top ? [mapOrigin[0] + dx * scale, mapOrigin[1] + dy * scale]
+      : [mapOrigin[0] + (dx - dy) * scale * .78, mapOrigin[1] + ((dx + dy) * .405 - z * .86) * scale];
+  };
   return { project, range, scale };
-}
-
-function drawSampleGround(painter) {
-  const { ground, line } = painter;
-  const base = rect(-31, -30, 59, 57);
-  ground(base.map(([x, y]) => [x + 1.25, y + 1.3]), 'map-shadow');
-  ground(base, 'map-plot-side', 'map-edge', -1.05);
-  painter.shape([[28, -30, 0], [28, 27, 0], [28, 27, -1.05], [28, -30, -1.05]], 'map-plot-side', 'map-edge');
-  painter.shape([[-31, 27, 0], [28, 27, 0], [28, 27, -1.05], [-31, 27, -1.05]], 'map-plot-side', 'map-edge');
-  ground(base, 'map-grass', 'map-edge');
-  for (const paving of [rect(-30, -13, 57, 6), rect(8, -29, 5, 55), rect(-30, 10, 57, 5.2), rect(-13, -7, 5.5, 17)]) {
-    ground(paving, 'map-road', 'map-edge');
-  }
-  for (const plot of [rect(-8, -6.5, 15.6, 14), rect(-24, -10.6, 11.6, 14.2), rect(13, -18, 11.4, 17.3), rect(15, 3.8, 10, 13.5), rect(-26, 15.9, 14, 9.5), rect(-6, -25, 11, 9)]) {
-    ground(plot, 'map-paving', 'map-edge');
-  }
-  for (let x = -30; x < 27; x += 3) {
-    line([[x, -10, .02], [x + 1.25, -10, .02]], 'map-line', .75);
-    line([[x, 12.6, .02], [x + 1.2, 12.6, .02]], 'map-edge', 1);
-  }
-  for (let y = -29; y < 25; y += 3) line([[10.5, y, .02], [10.5, y + 1.2, .02]], 'map-edge', 1);
 }
 
 function drawGrid(painter, range) {
@@ -135,24 +119,7 @@ function drawShadows(context, painter, buildings, solar, range) {
   context.fill();
 }
 
-function drawWindows(painter, a, b, height, lit) {
-  const span = [b[0] - a[0], b[1] - a[1]];
-  const length = Math.hypot(...span);
-  const levels = Math.min(20, Math.floor(height / 2.7));
-  const windows = clamp(Math.floor(length / 1.8), 0, 12);
-  for (let floor = 0; floor < levels; floor++) {
-    const z = .85 + floor * (height / levels);
-    for (let i = 0; i < windows; i++) {
-      const mid = (i + .5) / windows;
-      const half = Math.min(.25 / windows, .6 / length);
-      const left = shift(a, span, mid - half), right = shift(a, span, mid + half);
-      painter.shape([[...left, z], [...right, z], [...right, z + .96], [...left, z + .96]], lit ? 'map-window-lit' : 'map-window', 'map-line', .35);
-      painter.line([[...left, z - .05], [...right, z - .05]], 'map-roof', .65);
-    }
-  }
-}
-
-function drawBuilding(painter, building, solar, top, detail) {
+function drawBuilding(painter, building, solar, top) {
   const { polygon, height, host, minHeight = 0 } = building;
   const center = polygon.reduce(([x, y], p) => [x + p[0] / polygon.length, y + p[1] / polygon.length], [0, 0]);
   const sun = bearingVector(solar?.azimuth ?? 225);
@@ -164,51 +131,9 @@ function drawBuilding(painter, building, solar, top, detail) {
       if (normal[0] + normal[1] < 0) continue;
       const lit = solar?.elevation > 0 && dot(normal, sun) > 0;
       painter.shape([[...a, minHeight], [...b, minHeight], [...b, height], [...a, height]], lit ? 'map-wall' : 'map-wall-dark', 'map-line', .65);
-      if (detail) drawWindows(painter, a, b, height, lit);
     }
   }
   painter.roof([polygon, ...(building.holes ?? [])], host || solar?.elevation > 0 ? 'map-roof' : 'map-roof-green', host ? 'map-rail' : 'map-line', height);
-  if (!detail) return;
-  const inset = polygon.map((point) => {
-    return shift(point, [center[0] - point[0], center[1] - point[1]], .12);
-  });
-  painter.ground(inset, 'map-roof-green', 'map-edge', height + .075);
-  const [x, y] = polygon[0];
-  if (!top) {
-    painter.ground(rect(x + 2.2, y + 2, host ? 3.5 : 2.3, 1.2), 'map-wall-dark', 'map-edge', height + .12);
-    if (host) painter.ground(rect(x + 5.8, y + 4.7, 4.5, 1.5), 'map-window-lit', 'map-line', height + .12);
-  }
-}
-
-const trees = [
-  [-28,-24,2.1],[-24,-23,2.4],[-20,-21,1.9],[-14,-19,1.7],[3,-22,2.1],
-  [-29,1,1.5],[-27,5,1.65],[-21,6,1.25],[-15,6,1.5],[-12,8,1.1],
-  [-7,18,1.6],[-4,20,2.2],[-1,22,1.8],[5,18,2.15],[6,22,1.8],
-  [24,22,2],[20,23,1.75],[-26,22,1.4],[24,-22,1.7],[24,-7,1.8],[26,1,1.25],
-  [4,8,1], [6.8,8.5,1.05], [-9,7.8,1.05], [-26,-15,.9], [-4,-17,1.3],
-];
-function drawTree(context, project, x, y, radius, scale, top) {
-  const c = colors();
-  const ellipse = (cx, cy, rx, ry, fill) => {
-    context.beginPath();
-    context.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
-    context.fillStyle = c[fill];
-    context.fill();
-  };
-  const base = project(x, y);
-  const r = radius * scale * .69;
-  ellipse(base[0] + r * .34, base[1] + 1, r, r * .42, 'map-shadow');
-  const [cx, cy] = project(x, y, top ? 0 : radius * 1.52);
-  context.strokeStyle = c['map-wood'];
-  context.lineWidth = Math.max(1, r * .13);
-  context.beginPath();
-  context.moveTo(...base);
-  context.lineTo(cx, cy);
-  context.stroke();
-  ellipse(cx + r * .16, cy + r * .15, r, r * .8, 'map-plant-dark');
-  ellipse(cx - r * .28, cy - r * .16, r * .71, r * .69, 'map-plant');
-  ellipse(cx + r * .28, cy - r * .26, r * .67, r * .72, 'map-plant');
-  ellipse(cx - r * .23, cy - r * .46, r * .53, r * .49, 'map-plant-light');
 }
 
 function drawSpace(painter, geometry, space, site, solar, top) {
@@ -237,7 +162,7 @@ function drawSpace(painter, geometry, space, site, solar, top) {
 function drawPin(context, project, geometry, width, height, top) {
   const c = colors();
   const [px, py] = project(...geometry.point(.55, .93), geometry.height + .3);
-  const label = 'My space';
+  const label = 'Balcony';
   const x = clamp(px - (top ? 28 : 57), 6, width - 63);
   const y = clamp(py + 23, 58, height - 44);
   if (px < 3 || py < 5 || px > width - 3 || py > height - 5) return;
@@ -261,34 +186,29 @@ function drawPin(context, project, geometry, width, height, top) {
   context.fillText(label, x + 30.5, y + 14.3);
 }
 
-export function paintScene(canvas, { site, geometry, space, solar, zoom, top, placements }) {
+export function paintScene(canvas, { site, geometry, space, solar, zoom, top }) {
   const surface = prepare(canvas);
   if (!surface) return null;
   const { context, width, height } = surface;
-  const { project, range, scale } = projector(width, height, site, geometry, zoom, top);
+  const { project, range, scale } = projector(width, height, geometry, zoom, top);
   const painter = shapePainter(context, project);
   const c = colors();
   context.fillStyle = c.model;
   context.fillRect(0, 0, width, height);
   drawGrid(painter, range);
-  if (site.sample) drawSampleGround(painter);
   drawShadows(context, painter, site.buildings, solar, range);
   const objects = site.buildings.map((building) => ({
     depth: building.polygon.reduce((sum, [x, y]) => sum + x + y, 0) / building.polygon.length,
-    draw: () => drawBuilding(painter, building, solar, top, site.sample),
+    draw: () => drawBuilding(painter, building, solar, top),
   }));
-  if (site.sample) {
-    for (const [x, y, radius] of trees) objects.push({ depth: x + y, draw: () => drawTree(context, project, x, y, radius, scale, top) });
-  }
   objects.sort((a, b) => a.depth - b.depth).forEach(({ draw }) => draw());
   drawSpace(painter, geometry, space, site, solar, top);
   if (!solar || solar.elevation <= 0) {
     context.fillStyle = c['map-night'];
     context.fillRect(0, 0, width, height);
   }
-  const plantPoints = placements.map(({ x, y }) => project(...geometry.point(x, y), geometry.height + .8));
-  if (!plantPoints.some(Boolean)) drawPin(context, project, geometry, width, height, top);
-  return { plantPoints, width, height, pixelsPerMeter: scale * (top ? 1 : .88) };
+  drawPin(context, project, geometry, width, height, top);
+  return { pixelsPerMeter: scale * (top ? 1 : .88) };
 }
 
 export function paintSunChart(canvas, path, minute, solar) {

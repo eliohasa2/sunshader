@@ -1,188 +1,205 @@
-import { clamp, lightClass, plantCatalog, receivesSun } from './model.mjs?v=garden-release';
-import { bindPlantDrag, plantImage } from './plant-visual.mjs?v=garden-release';
+import { balconyFootprint, buildingFacades, directions, nearestFacade, pointInPolygon } from './model.mjs?v=facade';
+import { boundsOf } from './plot-model.mjs?v=facade';
+import { drawStreetLines } from './street-view.mjs?v=facade';
+import { siteStreets } from './streets.mjs?v=facade';
 
 const $ = (id) => document.getElementById(id);
 const meters = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
+export const facadeDirection = (facade) => directions[Math.round(facade.bearing / 45) % directions.length];
 
-function sunDuration(minutes) {
-  const m = Math.round(minutes);
-  const h = Math.floor(m / 60);
-  return [h ? `${h} h` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ') || '0 min';
+function path(context, points, project, close = true) {
+  for (const [index, point] of points.entries()) {
+    if (index) context.lineTo(...project(point));
+    else context.moveTo(...project(point));
+  }
+  if (close) context.closePath();
 }
 
-export function fitsPot(point, pot, space, placements, excludedId) {
-  if (pot > space.width || pot > space.depth) return false;
-  return !placements.some((item) => item.key !== excludedId && Math.hypot((item.x - point.x) * space.width,
-    (item.y - point.y) * space.depth) < (pot + plantCatalog[item.plant].pot) / 2);
-}
+export function mountBalcony({ chooseBuilding, place, resize }) {
+  const canvas = $('facade-map');
+  const source = $('facade-token');
+  const buildingInput = $('facade-building');
+  const sideInput = $('facade-side');
+  const offsetInput = $('facade-offset');
+  let study, building, facades = [], view, held, preview, pending;
+  let colors;
 
-export function mountBalcony({ onChange }) {
-  const board = $('balcony-bed');
-  const controls = $('balcony-pots');
-  const palette = $('balcony-palette');
-  const cursorDisplay = $('balcony-cursor');
-  let study, picks = [], placements = [], selected = null, armed = null, cursor = { x: .5, y: .5 };
-  const status = (text) => { $('balcony-placement-status').textContent = text; };
+  function draw() {
+    pending = null;
+    if (!building || !study) return;
+    const { width, height } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+    if (!colors) {
+      const style = getComputedStyle(document.documentElement);
+      colors = Object.fromEntries(['plot-paper', 'plot-grid', 'plot-house', 'plot-house-edge', 'plot-muted', 'plot-select', 'plot-boundary', 'plot-text-halo', 'gold-wash']
+        .map((key) => [key, style.getPropertyValue(`--${key}`).trim()]));
+    }
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const px = Math.round(width * ratio), py = Math.round(height * ratio);
+    if (canvas.width !== px) canvas.width = px;
+    if (canvas.height !== py) canvas.height = py;
+    const context = canvas.getContext('2d');
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const { minX, maxX, minY, maxY } = boundsOf(building.polygon);
+    const margin = Math.max(6, study.space.depth + 1);
+    const scale = Math.min(width / (maxX - minX + margin * 2), height / (maxY - minY + margin * 2));
+    const center = [(minX + maxX) / 2, (minY + maxY) / 2];
+    const project = ([x, y]) => [width / 2 + (x - center[0]) * scale, height / 2 + (y - center[1]) * scale];
+    view = { scale, unproject(x, y) { return [center[0] + (x - width / 2) / scale, center[1] + (y - height / 2) / scale]; } };
+    context.fillStyle = colors['plot-paper'];
+    context.fillRect(0, 0, width, height);
+    const spacing = (scale < 3 ? 5 : 2) * scale;
+    context.lineWidth = .65;
+    context.strokeStyle = colors['plot-grid'];
+    const [zeroX, zeroY] = project([0, 0]);
+    for (let x = zeroX % spacing; x < width; x += spacing) {
+      context.beginPath(); context.moveTo(x, 0); context.lineTo(x, height); context.stroke();
+    }
+    for (let y = zeroY % spacing; y < height; y += spacing) {
+      context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke();
+    }
+    drawStreetLines(context, siteStreets(study.site), (x, y) => project([x, y]), scale);
+    context.save();
+    context.globalAlpha = .45;
+    context.fillStyle = colors['plot-house'];
+    context.strokeStyle = colors['plot-house-edge'];
+    context.lineWidth = 1;
+    for (const neighbor of study.buildings) {
+      if (neighbor.id === building.id) continue;
+      context.beginPath();
+      path(context, neighbor.polygon, project);
+      for (const ring of neighbor.holes ?? []) path(context, ring, project);
+      context.fill('evenodd');
+      context.stroke();
+    }
+    context.restore();
+    context.beginPath();
+    path(context, building.polygon, project);
+    for (const ring of building.holes ?? []) path(context, ring, project);
+    context.fillStyle = colors['plot-house']; context.fill('evenodd');
+    context.strokeStyle = colors['plot-house-edge']; context.lineWidth = 2; context.stroke();
+    for (const facade of facades) {
+      if (facade.length < study.space.width) continue;
+      context.beginPath(); path(context, [facade.start, facade.end], project, false);
+      context.strokeStyle = colors[facade.id === preview?.facadeId ? 'plot-select' : 'plot-boundary'];
+      context.lineWidth = facade.id === preview?.facadeId ? 5 : held ? 3 : 1.5;
+      context.stroke();
+    }
+    const footprint = balconyFootprint(building, study.space, preview ?? study.placement);
+    if (footprint) {
+      context.beginPath(); path(context, footprint.corners, project);
+      context.fillStyle = colors['gold-wash']; context.fill();
+      context.strokeStyle = colors['plot-select']; context.lineWidth = 2.5; context.stroke();
+      const [x, y] = project(footprint.center);
+      context.beginPath(); context.arc(x, y, 3.2, 0, Math.PI * 2);
+      context.fillStyle = colors['plot-select']; context.fill();
+    }
+    context.font = '650 12px system-ui';
+    context.fillStyle = colors['plot-boundary'];
+    context.fillText('N', 12, 19);
+    context.beginPath(); context.moveTo(16, 24); context.lineTo(16, 39); context.moveTo(12, 28); context.lineTo(16, 24); context.lineTo(20, 28);
+    context.strokeStyle = colors['plot-boundary']; context.lineWidth = 1.1; context.stroke();
+    const metersAcross = scale > 12 ? 2 : scale > 4 ? 5 : 10;
+    const left = width - 18 - metersAcross * scale, right = width - 18;
+    context.beginPath(); context.moveTo(left, height - 19); context.lineTo(left, height - 14); context.lineTo(right, height - 14); context.lineTo(right, height - 19); context.stroke();
+    context.fillText(`${metersAcross} m`, left, height - 23);
+  }
 
-  function light(point) {
-    const xy = study.geometry.point(point.x, point.y);
-    const height = study.geometry.height + .35;
-    return study.daily.path.reduce((sum, sun) => sum + (receivesSun(xy, height, sun, study.site.buildings, study.geometry, study.space) ? 5 : 0), 0);
+  function queue() {
+    if (pending == null) pending = requestAnimationFrame(draw);
   }
-  function updateSelection() {
-    $('balcony-remove').hidden = !selected;
-    for (const control of controls.children) control.setAttribute('aria-pressed', String(control.dataset.key === selected));
-    for (const control of palette.children) control.setAttribute('aria-pressed', String(control.dataset.plant === armed));
-    board.classList.toggle('has-selection', Boolean(armed || selected));
+  function candidate(event) {
+    if (!view || !building) return null;
+    const box = canvas.getBoundingClientRect();
+    const x = event.clientX - box.left, y = event.clientY - box.top;
+    if (x < 0 || y < 0 || x > box.width || y > box.height) return null;
+    const point = view.unproject(x, y);
+    const nearest = nearestFacade(facades, point, study.space.width, Math.max(26 / view.scale, 1.1));
+    return nearest ? { ...nearest, buildingId: building.id } : null;
   }
-  function select(key) {
-    selected = key;
-    armed = null;
-    const item = placements.find((entry) => entry.key === key);
-    if (item) status(`${plantCatalog[item.plant].name} gets ${sunDuration(light(item))} of direct sun at this spot.`);
-    updateSelection();
+  function stop(event) {
+    if (held?.id !== event.pointerId) return;
+    const target = held.node;
+    const match = event.type === 'pointerup' ? candidate(event) : null;
+    held = null;
+    preview = null;
+    canvas.classList.remove('dragging');
+    if (match) place(match);
+    else if (event.type === 'pointerup' && target === source) $('facade-status').textContent = 'Drop the balcony near an outlined wall.';
+    queue();
   }
-  function choose(id, focus = false) {
-    selected = null;
-    armed = id;
-    status(`${plantCatalog[id].name} selected. Click the balcony to place it.`);
-    updateSelection();
-    if (focus) board.focus({ preventScroll: true });
+  for (const node of [source, canvas]) {
+    node.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || held || !building) return;
+      if (node === canvas && !candidate(event)) {
+        const box = canvas.getBoundingClientRect();
+        const point = view?.unproject(event.clientX - box.left, event.clientY - box.top);
+        const footprint = balconyFootprint(building, study.space, study.placement);
+        if (!point || !footprint || !pointInPolygon(point, footprint.corners)) return;
+      }
+      held = { id: event.pointerId, node };
+      node.setPointerCapture(event.pointerId);
+      canvas.classList.add('dragging');
+      preview = candidate(event);
+      queue();
+    });
+    node.addEventListener('pointermove', (event) => {
+      if (held?.id !== event.pointerId) return;
+      preview = candidate(event);
+      queue();
+    });
+    node.addEventListener('pointerup', stop);
+    node.addEventListener('pointercancel', stop);
   }
-  function sync() {
-    renderPots();
-    onChange(placements.slice());
+  source.addEventListener('click', (event) => {
+    if (event.detail !== 0) return;
+    sideInput.closest('details').open = true;
+    sideInput.focus();
+  });
+  function chooseSide() {
+    if (!sideInput.value || !building) return;
+    place({ facadeId: sideInput.value, offset: Number(offsetInput.value) / 100, buildingId: building.id });
   }
-  function drop(plant, newPoint, key = null) {
-    const pot = plantCatalog[plant].pot;
-    const { width, depth } = study.space;
-    const xEdge = Math.min(.5, pot / width / 2), yEdge = Math.min(.5, pot / depth / 2);
-    const position = { x: clamp(newPoint.x, xEdge, 1 - xEdge), y: clamp(newPoint.y, yEdge, 1 - yEdge) };
-    if (!fitsPot(position, pot, study.space, placements, key)) {
-      status(`${plantCatalog[plant].name} needs a clear spot with room for its pot.`);
-      return;
-    }
-    const current = placements.find((item) => item.key === key);
-    if (current) Object.assign(current, position);
-    else if (placements.length >= 32) {
-      status('Remove a plant to make room for a new one.');
-      return;
-    } else {
-      key = crypto.randomUUID();
-      placements.push({ key, plant, ...position });
-    }
-    sync();
-    select(key);
-  }
-  function remove() {
-    const item = placements.find(({ key }) => key === selected);
-    if (!item) return;
-    placements = placements.filter(({ key }) => key !== selected);
-    selected = null;
-    status(`Removed ${plantCatalog[item.plant].name}.`);
-    sync();
-    board.focus({ preventScroll: true });
-  }
-  function pointerPosition(event) {
-    const rect = board.getBoundingClientRect();
-    return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
-  }
-  function inside({ x, y }) { return x >= 0 && x <= 1 && y >= 0 && y <= 1; }
-  function drag(control, plant, key) {
-    bindPlantDrag(control, plant, {
-      choose: () => key ? select(key) : choose(plant),
-      highlight: (event) => board.classList.toggle('drop-target', Boolean(event && inside(pointerPosition(event)))),
-      drop: (event) => {
-        const point = pointerPosition(event);
-        if (inside(point)) drop(plant, point, key);
-      },
+  sideInput.addEventListener('change', chooseSide);
+  offsetInput.addEventListener('input', chooseSide);
+  buildingInput.addEventListener('change', () => chooseBuilding(buildingInput.value));
+  $('facade-remove').addEventListener('click', () => place(null));
+  const fields = { floor: 'floor', width: 'space-width', depth: 'space-depth', cover: 'cover' };
+  for (const [key, id] of Object.entries(fields)) {
+    $(id).addEventListener('change', (event) => {
+      const input = event.target;
+      const value = input.value;
+      if (!input.validity.valid || key !== 'floor' && key !== 'cover' && !value) {
+        input.value = study.space[key];
+        return;
+      }
+      resize(key, key === 'cover' ? value === '1' : value === '' ? null : Number(value));
     });
   }
-  function renderPots() {
-    controls.replaceChildren(...placements.map((item) => {
-      const plant = plantCatalog[item.plant];
-      const control = document.createElement('button');
-      control.type = 'button';
-      control.className = 'balcony-pot';
-      control.dataset.key = item.key;
-      control.setAttribute('aria-label', `${plant.name} on the balcony`);
-      control.title = `${plant.name} · ${sunDuration(light(item))} direct sun`;
-      control.style.left = `${item.x * 100}%`;
-      control.style.top = `${item.y * 100}%`;
-      control.style.setProperty('--pot-width', `${Math.min(90, 155 * plant.pot / study.space.width)}%`);
-      control.append(plantImage(item.plant));
-      drag(control, item.plant, item.key);
-      return control;
-    }));
-    updateSelection();
-  }
-  function renderPalette() {
-    palette.replaceChildren(...picks.slice(0, 6).map((plant) => {
-      const control = document.createElement('button');
-      control.type = 'button';
-      control.className = 'balcony-plant';
-      control.dataset.plant = plant.id;
-      control.append(plantImage(plant.id), document.createTextNode(plant.name));
-      drag(control, plant.id, null);
-      return control;
-    }));
-    $('balcony-rack-context').textContent = picks.length ? 'Best suited to the selected date and available light.'
-      : 'No outdoor matches for the selected date and modeled light.';
-    updateSelection();
-  }
-  function placeAt(point) {
-    if (armed) drop(armed, point);
-    else if (selected) {
-      const item = placements.find(({ key }) => key === selected);
-      if (item) drop(item.plant, point, selected);
-    } else status(`This spot gets ${sunDuration(light(point))} of direct sun.`);
-  }
-  board.addEventListener('click', (event) => placeAt(pointerPosition(event)));
-  board.addEventListener('keydown', (event) => {
-    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(); return; }
-    if (event.target !== board) return;
-    if (event.key === 'Escape') { armed = selected = null; updateSelection(); return; }
-    const delta = { ArrowRight: [.06, 0], ArrowLeft: [-.06, 0], ArrowUp: [0, -.06], ArrowDown: [0, .06] }[event.key];
-    if (delta) {
-      event.preventDefault();
-      cursor = { x: clamp(cursor.x + delta[0], .04, .96), y: clamp(cursor.y + delta[1], .04, .96) };
-      cursorDisplay.hidden = false;
-      cursorDisplay.style.left = `${cursor.x * 100}%`;
-      cursorDisplay.style.top = `${cursor.y * 100}%`;
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      placeAt(cursor);
-    }
-  });
-  board.addEventListener('blur', () => { cursorDisplay.hidden = true; });
-  $('balcony-remove').addEventListener('click', remove);
+  new ResizeObserver(queue).observe(canvas);
   return {
     update(next) {
-      const reset = study?.site !== next.site;
       study = next;
-      picks = study.plants.filter(({ suitable }) => suitable);
-      if (reset) {
-        placements = [];
-        selected = armed = null;
-        status('');
-        onChange([]);
-      }
-      const { width, depth } = study.space;
-      board.style.setProperty('--deck-ratio', clamp(width / depth, .7, 4));
-      board.style.setProperty('--deck-width', `${Math.min(100, 92 * width / depth / 2)}%`);
-      $('balcony-size').textContent = `${meters.format(width)} × ${meters.format(depth)} m`;
-      $('balcony-light').replaceChildren(...study.daily.totals.slice(1).map((minutes) => {
-        const cell = document.createElement('span');
-        cell.dataset.light = lightClass(minutes / 60);
-        return cell;
-      }));
-      renderPalette();
-      renderPots();
-    },
-    choose(id) {
-      choose(id);
-      $('balcony-arrangement').scrollIntoView({ block: 'center', behavior: 'instant' });
-      board.focus({ preventScroll: true });
+      building = next.buildings.find(({ id }) => id === next.buildingId);
+      facades = buildingFacades(building);
+      $('facade-editor').hidden = !building;
+      $('balcony-unmapped').hidden = Boolean(building);
+      if (!building) { view = null; return; }
+      buildingInput.replaceChildren(...next.buildings.map(({ id, label }) => new Option(label, id)));
+      buildingInput.value = building.id;
+      sideInput.replaceChildren(new Option('Choose a side', ''), ...facades.filter(({ length }) => length >= next.space.width).map((facade) =>
+        new Option(`${facadeDirection(facade)}${facade.courtyard ? ' courtyard' : ''} wall (${meters.format(facade.length)} m)`, facade.id)));
+      const footprint = balconyFootprint(building, next.space, next.placement);
+      sideInput.value = footprint?.facade.id ?? '';
+      offsetInput.disabled = !footprint;
+      offsetInput.value = footprint ? Math.round(next.placement.offset * 100) : 50;
+      for (const [key, id] of Object.entries(fields)) $(id).value = key === 'cover' ? Number(next.space[key]) : next.space[key] ?? '';
+      $('facade-remove').hidden = !footprint;
+      $('facade-status').textContent = footprint ? `${facadeDirection(footprint.facade)}-facing balcony placed.${next.space.floor == null ? ' Enter the floor to calculate sunlight.' : ''}`
+        : facades.some(({ length }) => length >= next.space.width) ? 'No balcony placed. Drag it to a wall or choose a side.'
+        : 'No wall is wide enough for this balcony width. Check the dimensions.';
+      canvas.setAttribute('aria-label', `${building.label}, north-up footprint. ${$('facade-status').textContent}`);
+      queue();
     },
   };
 }

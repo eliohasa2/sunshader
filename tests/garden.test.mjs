@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { conditionsFor, dateAt, defaultSpace, recommendPlants, sampleSite } from '../dist/model.mjs';
-import { fitsPot } from '../dist/balcony.mjs';
+import { conditionsFor, dateAt, plantCatalog, plantCategories, recommendPlants, rect } from '../dist/model.mjs';
+import { hasGardenRoom, preparePlot } from '../dist/plot-model.mjs';
 import { readFile } from 'node:fs/promises';
 
 const openLight = [480, 480, 480, 480, 480, 480, 480];
-const options = (climate, date) => recommendPlants(openLight, climate, date, defaultSpace).filter(({ suitable }) => suitable);
+const options = (climate, date) => recommendPlants(openLight, climate, date, { garden: true, width: 10, depth: 10 }).filter(({ suitable }) => suitable);
 const climateWith = (nights, highs, wet, annualLow = nights - 5) => ({
   annualLow, monthlyLows: Array(12).fill(nights),
   monthlyConditions: Array(12).fill({ daytime: highs, hotDay: highs + 3, showers: wet }),
 });
 
-test('the same sunny balcony has different suitable crops in cool, tropical and dry climates', () => {
+test('the same sunny planting area has different suitable crops in cool, tropical and dry climates', () => {
   const date = dateAt(2026, 5, 21);
   const cool = options(climateWith(7, 17, .24, -23), date).map(({ id }) => id);
   const humid = options(climateWith(24, 31, .75), date).map(({ id }) => id);
@@ -23,9 +23,12 @@ test('the same sunny balcony has different suitable crops in cool, tropical and 
   assert.ok(dry.indexOf('aloe') < humid.indexOf('aloe'));
 });
 
-test('recommendations change across seasons, with no outdoor matches in the frozen reference winter', () => {
-  const summer = options(sampleSite.climate, dateAt(2026, 5, 21));
-  const winter = options(sampleSite.climate, dateAt(2026, 11, 21));
+test('recommendations change across seasons, with no outdoor planting matches during freezing conditions', () => {
+  const seasonal = climateWith(11, 21, .22, -18);
+  seasonal.monthlyLows[11] = -12;
+  seasonal.monthlyConditions[11] = { daytime: -3, hotDay: 0, showers: .2 };
+  const summer = options(seasonal, dateAt(2026, 5, 21));
+  const winter = options(seasonal, dateAt(2026, 11, 21));
   assert.ok(summer.length > 3);
   assert.deepEqual(winter, []);
   const south = climateWith(13, 23, .2);
@@ -46,20 +49,32 @@ test('the historical window takes the selected day into account across December 
   assert.ok(weather.showers > .6);
 });
 
-test('balcony placement uses continuous metric distance and lets an existing pot move itself', () => {
-  const existing = [{ key: 'pot', plant: 'basil', x: .307, y: .362 }];
-  const near = { x: .320, y: .364 };
-  assert.equal(fitsPot(near, .24, defaultSpace, existing), false);
-  assert.equal(fitsPot(near, .24, defaultSpace, existing, 'pot'), true);
-  assert.equal(fitsPot({ x: .73, y: .42 }, .24, defaultSpace, existing), true);
-  assert.equal(fitsPot(near, .5, { width: .3, depth: 2 }, []), false);
+test('plant placement checks the full canopy and ignores a tree being moved', () => {
+  const tree = { id: 'birch', kind: 'tree', x: 6, y: 6, width: 3, depth: 3, height: 5 };
+  const house = { kind: 'house', points: rect(0, 3, 3, 7), height: 6 };
+  const plot = preparePlot({ boundary: rect(0, 0, 15, 15), features: [tree, house] });
+  assert.equal(hasGardenRoom(plot, 6, 6, 3), false);
+  assert.equal(hasGardenRoom(plot, 6, 6, 3, 'birch'), true);
+  assert.equal(hasGardenRoom(plot, 3.5, 6, 2), false);
+  assert.equal(hasGardenRoom(plot, 14.5, 6, 2), false);
+  assert.equal(hasGardenRoom(plot, 9, 6, 2), true);
+});
+
+test('all garden categories have viable entries and tree options use canopy spread and height', () => {
+  assert.deepEqual(new Set(Object.values(plantCatalog).map(({ category }) => category)), new Set(Object.keys(plantCategories)));
+  assert.equal(plantCatalog.apple.category, 'fruit');
+  assert.equal(plantCatalog.apple.kind, 'tree');
+  assert.ok(plantCatalog.birch.height > 4);
+  assert.ok(plantCatalog.birch.spread > plantCatalog.calendula.pot * 4);
 });
 
 test('the date controls precede the plot and balcony placement has no separate planting plan or traffic panel', async () => {
   const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
   assert.ok(html.indexOf('id="date"') < html.indexOf('id="property"'));
   assert.ok(html.indexOf('id="date-range"') < html.indexOf('id="property"'));
-  assert.match(html, /id="balcony-bed"/);
+  assert.match(html, /id="facade-map"/);
+  assert.match(html, /id="start-state"/);
+  assert.match(html, /id="site-study"[^>]*hidden/);
   assert.match(html, /id="plot-street-layer"/);
-  assert.doesNotMatch(html, /Your planting plan|id="plan-grid"|Google Maps traffic/i);
+  assert.doesNotMatch(html, /Your planting plan|id="plan-grid"|Google Maps traffic|id="balcony-bed"|sample address/i);
 });

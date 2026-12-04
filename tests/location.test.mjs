@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { enrichLocation, searchAddress, summarizeClimate, toBuildings } from '../dist/location.mjs';
-import { dateAt, defaultSpace, lightClass, recommendPlants, sampleSite, spaceGeometry, studyDay } from '../dist/model.mjs';
+import { dateAt, defaultSpace, lightClass, recommendPlants } from '../dist/model.mjs';
 import { closestOnLine, nearbyStreetNames, projectFromSite, siteStreets } from '../dist/streets.mjs';
 import { decodeBuildingTile, decodeStreetTile, fetchVectorStreets } from '../dist/vector-buildings.mjs';
 import { PbfWriter } from '../dist/vendor/pbf.mjs';
@@ -297,7 +297,6 @@ test('an unmapped location is distinct from a network failure and stays usable i
   assert.equal(result.timezoneSource, 'fallback');
   assert.equal(result.timezone, 'UTC');
   assert.equal(result.climate, null);
-  assert.equal(result.sample, false);
   assert.ok(request.mock.callCount() >= 3);
 });
 
@@ -426,7 +425,7 @@ test('nearby streets are sorted by segment distance and repeat names appear only
   assert.deepEqual(nearbyStreetNames(streets).map(({ name, distance }) => [name, distance]), [['Garden path', 4], ['Town road', 30]]);
   assert.deepEqual(closestOnLine([4, 3], [[0, 0], [2, 0]])?.point, [2, 0]);
   assert.ok(Math.abs(projectFromSite({ lat: 0, lon: 179.999 }, -179.999, 0)[0] - 222.64) < .001);
-  assert.ok(siteStreets(sampleSite).every(({ name }) => !name || name.startsWith('Sample')));
+  assert.deepEqual(siteStreets({}), []);
 });
 
 
@@ -447,15 +446,4 @@ test('sun, seasonal lows, dimensions and sheltered zones jointly rank balcony pl
   assert.equal(find(narrow, 'fern').fits, false);
   assert.equal(find(narrow, 'basil').fits, true);
   assert.deepEqual([2.99, 3, 5.99, 6].map(lightClass), ['shade', 'part', 'part', 'sun']);
-});
-
-test('the reference Stockholm balcony can calculate light and produce actionable candidate positions', () => {
-  const date = dateAt(2026, 5, 21);
-  const geometry = spaceGeometry(sampleSite.buildings, defaultSpace);
-  const day = studyDay(date, sampleSite, defaultSpace, geometry);
-  const recommended = recommendPlants(day.totals, sampleSite.climate, date, defaultSpace);
-  assert.deepEqual(recommended[0].options.map(({ index }) => index).sort(), [0, 1, 2, 3, 4, 5]);
-  assert.ok(recommended[0].fits);
-  assert.ok(recommended[0].options[0].hours > 6);
-  assert.equal(recommended[0].options[0].penalty, 0);
 });
