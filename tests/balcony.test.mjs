@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { balconyRoofHeights, balconySolids, footprintSignature, newBalcony, propertyBalconies, restoreBalconies } from '../dist/balcony-model.mjs';
-import { defaultSpace, rect, spaceGeometry } from '../dist/model.mjs';
+import { balconyRoofHeights, balconySolids, footprintSignature, newBalcony, propertyBalconies, restoreBalconies } from '../docs/balcony-model.mjs';
+import { defaultSpace, rect, spaceGeometry } from '../docs/model.mjs';
 
-import { litAt, preparePlot, rayFor } from '../dist/plot-model.mjs';
+import { litAt, preparePlot, rayFor } from '../docs/plot-model.mjs';
 
 const building = { id: 'house', polygon: rect(-5, -4, 10, 8), holes: [], height: 15, host: true };
 const north = { buildingId: building.id, facadeId: '0:0', offset: .4 };

@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import {
   addDays, bearingVector, clockText, dateAt, dateKey, dayClock, defaultSpace, distanceToPolygon,
   buildingFacades, nearestFacade, pointInBuilding, pointInPolygon, receivesSun, rect, spaceGeometry, studyDay, sunPosition,
-} from '../dist/model.mjs';
+} from '../docs/model.mjs';
 import {
   areaOf, boundsOf, calculateExposure, centerOf, exposureBand, geometryOf, initialPlot, litAt,
   outlineIssue, preparePlot, rayFor, restorePlot, sampleInterval, zoneCells,
-} from '../dist/plot-model.mjs';
+} from '../docs/plot-model.mjs';
 
 const juneSolstice = dateAt(2026, 5, 21);
 const decemberSolstice = dateAt(2026, 11, 21);
@@ -361,7 +361,7 @@ test('the exposure worker returns a correlated result and reports computation er
     globalThis.self = { postMessage: (result) => parentPort.postMessage(result) };
     import(workerData).then(() => parentPort.on('message', data => self.onmessage({ data })));
   `;
-  const worker = new Worker(script, { eval: true, workerData: new URL('../dist/plot-worker.mjs', import.meta.url).href });
+  const worker = new Worker(script, { eval: true, workerData: new URL('../docs/plot-worker.mjs', import.meta.url).href });
   t.after(() => worker.terminate());
 
   const plot = { boundary: rect(0, 0, 1, 1), features: [] };

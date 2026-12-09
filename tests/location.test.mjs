@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enrichLocation, searchAddress, summarizeClimate, toBuildings } from '../dist/location.mjs';
-import { dateAt, defaultSpace, lightClass, recommendPlants } from '../dist/model.mjs';
-import { closestOnLine, nearbyStreetNames, projectFromSite, siteStreets } from '../dist/streets.mjs';
-import { decodeBuildingTile, decodeStreetTile, fetchVectorStreets } from '../dist/vector-buildings.mjs';
-import { PbfWriter } from '../dist/vendor/pbf.mjs';
+import { enrichLocation, searchAddress, summarizeClimate, toBuildings } from '../docs/location.mjs';
+import { dateAt, defaultSpace, lightClass, recommendPlants } from '../docs/model.mjs';
+import { closestOnLine, nearbyStreetNames, projectFromSite, siteStreets } from '../docs/streets.mjs';
+import { decodeBuildingTile, decodeStreetTile, fetchVectorStreets } from '../docs/vector-buildings.mjs';
+import { PbfWriter } from '../docs/vendor/pbf.mjs';
 
 const stockholmCityHall = { name: 'Stockholm City Hall', lat: 59.32747, lon: 18.05415 };
 const berlin = { name: 'Berlin Town Hall', lat: 52.51861, lon: 13.40825 };

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { conditionsFor, dateAt, plantCatalog, plantCategories, matchesPlant, plantingFit, recommendPlants, rect } from '../dist/model.mjs';
-import { plantAtScreen } from '../dist/plot-view.mjs';
-import { hasGardenRoom, preparePlot } from '../dist/plot-model.mjs';
+import { conditionsFor, dateAt, plantCatalog, plantCategories, matchesPlant, plantingFit, recommendPlants, rect } from '../docs/model.mjs';
+import { plantAtScreen } from '../docs/plot-view.mjs';
+import { hasGardenRoom, preparePlot } from '../docs/plot-model.mjs';
 import { readFile } from 'node:fs/promises';
 
 const openLight = [480, 480, 480, 480, 480, 480, 480];
@@ -109,7 +109,7 @@ test('planting fit responds to the selected date, local climate, sunlight and av
 });
 
 test('the date controls precede the plot and balcony placement has no separate planting plan or traffic panel', async () => {
-  const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8');
   assert.ok(html.indexOf('id="date"') < html.indexOf('id="property"'));
   assert.ok(html.indexOf('id="date-range"') < html.indexOf('id="property"'));
   for (const id of ['balcony-select', 'balcony-name', 'plot-add-balcony', 'balcony-delete', 'plant-search', 'plant-result-count']) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nearbyStreetNames, projectFromSite, siteStreets } from '../dist/streets.mjs';
+import { nearbyStreetNames, projectFromSite, siteStreets } from '../docs/streets.mjs';
 
 test('nearby street names deduplicate by name, measuring from line segments rather than endpoints', () => {
   const roads = [

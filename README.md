@@ -14,17 +14,17 @@ Look up an address, place a balcony on the mapped building, and scrub through th
 
 ## Project layout
 
-- `dist/` — the site (static HTML/CSS/ES modules, no build step required)
+- `docs/` — the site (static HTML/CSS/ES modules, no build step required); also what GitHub Pages serves
 - `tests/` — unit tests for the solar, plot, location, garden, and street models
 
 ## Running locally
 
-Serve the `dist/` directory with any static file server:
+Serve the `docs/` directory with any static file server:
 
 ```sh
-npx serve dist
+npx serve docs
 # or
-python3 -m http.server -d dist 8000
+python3 -m http.server -d docs 8000
 ```
 
 Then open <http://localhost:8000>.
