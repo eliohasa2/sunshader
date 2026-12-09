@@ -1,5 +1,5 @@
 import { bearingVector, clamp, dayClock, distanceToPolygon, distanceToRing, dot, pointInPolygon, radians, rect, sunPosition } from './model.mjs?v=seasons';
-import { streetStyles } from './streets.mjs?v=property-context';
+import { streetStyles } from './streets.mjs?v=geocoder-fallback';
 
 export const featureTypes = {
   house: { label: 'House', dimensions: [12, 9, 6], solid: true },

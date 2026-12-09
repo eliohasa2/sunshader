@@ -1,4 +1,4 @@
-import { calculateExposure } from './plot-model.mjs?v=property-context';
+import { calculateExposure } from './plot-model.mjs?v=geocoder-fallback';
 
 self.onmessage = ({ data: { id, plot, date, site } }) => {
   try {

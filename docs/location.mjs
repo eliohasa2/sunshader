@@ -1,6 +1,6 @@
 import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=seasons';
-import { overpassStreets, projectFromSite, streetStudyRadius } from './streets.mjs?v=property-context';
-import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=property-context';
+import { overpassStreets, projectFromSite, streetStudyRadius } from './streets.mjs?v=geocoder-fallback';
+import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=geocoder-fallback';
 
 const geocoder = 'https://photon.komoot.io/api/';
 const nominatimGeocoder = 'https://nominatim.openstreetmap.org/search';

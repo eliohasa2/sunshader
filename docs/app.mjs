@@ -2,12 +2,12 @@ import {
   addDays, balconyFootprint, clamp, clockText, conditionsFor, dateAt, dateKey, defaultSpace, lightClass,
   lightText, matchesPlant, plantingFit, receivesSun, recommendPlants, studyDay, sunPosition,
 } from './model.mjs?v=seasons';
-import { enrichLocation, fetchStreetCoverage, searchAddress } from './location.mjs?v=property-context';
-import { mountPlot } from './plot.mjs?v=property-context';
-import { mountBalconyFields } from './balcony.mjs?v=property-context';
-import { balconyRoofHeights, balconySolids, footprintSignature, newBalcony, propertyBalconies, restoreBalconies } from './balcony-model.mjs?v=property-context';
+import { enrichLocation, fetchStreetCoverage, searchAddress } from './location.mjs?v=geocoder-fallback';
+import { mountPlot } from './plot.mjs?v=geocoder-fallback';
+import { mountBalconyFields } from './balcony.mjs?v=geocoder-fallback';
+import { balconyRoofHeights, balconySolids, footprintSignature, newBalcony, propertyBalconies, restoreBalconies } from './balcony-model.mjs?v=geocoder-fallback';
 import { hasPlantPortrait, plantPortrait } from './plant-visual.mjs?v=seasons';
-import { boundsOf, hasGardenRoom } from './plot-model.mjs?v=property-context';
+import { boundsOf, hasGardenRoom } from './plot-model.mjs?v=geocoder-fallback';
 
 const $ = (id) => document.getElementById(id);
 const select = (query) => [...document.querySelectorAll(query)];
