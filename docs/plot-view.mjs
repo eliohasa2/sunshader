@@ -1,7 +1,7 @@
 import { balconyFootprint, bearingVector, buildingFacades, clamp, plantCatalog } from './model.mjs?v=seasons';
 import { plantCutout } from './plant-visual.mjs?v=seasons';
-import { drawStreetLabels, drawStreetLines } from './street-view.mjs?v=geocoder-fallback';
-import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs?v=geocoder-fallback';
+import { drawStreetLabels, drawStreetLines } from './street-view.mjs?v=geocoder-resilient';
+import { areaOf, centerOf, exposureBand, featureTypes, geometryOf, litAt, rayFor } from './plot-model.mjs?v=geocoder-resilient';
 
 const colorKeys = ['plot-paper', 'plot-grid', 'plot-grid-major', 'plot-lawn', 'plot-lawn-3d', 'plot-earth',
   'plot-boundary', 'plot-boundary-halo', 'plot-shadow-hatch', 'plot-shadow', 'plot-night', 'plot-ink', 'plot-text-halo', 'plot-muted', 'plot-select',

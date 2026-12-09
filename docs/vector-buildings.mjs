@@ -1,7 +1,7 @@
 import { PbfReader } from './vendor/pbf.mjs';
 import { VectorTile } from './vendor/vector-tile.mjs';
 import { clamp, radians } from './model.mjs?v=seasons';
-import { projectStreets, streetStudyRadius, streetStyles } from './streets.mjs?v=geocoder-fallback';
+import { projectStreets, streetStudyRadius, streetStyles } from './streets.mjs?v=geocoder-resilient';
 
 let manifest;
 const tiles = new Map();

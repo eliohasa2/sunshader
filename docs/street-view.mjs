@@ -1,4 +1,4 @@
-import { nearbyStreetNames, streetStyles } from './streets.mjs?v=geocoder-fallback';
+import { nearbyStreetNames, streetStyles } from './streets.mjs?v=geocoder-resilient';
 
 let colors;
 function theme() {

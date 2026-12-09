@@ -1,8 +1,8 @@
 import { balconyFootprint, buildingFacades, nearestFacade, clamp, clockText, dateAt, dateKey, pointInPolygon, recommendPlants } from './model.mjs?v=seasons';
 import { areaOf, boundsOf, calculateExposure, centerOf, estimatedBoundary, featureTypes, geometryOf, restorePlot,
-  hasGardenRoom, litAt, outlineIssue, preparePlot, rayFor, sampleInterval, zoneCells } from './plot-model.mjs?v=geocoder-fallback';
-import { paintPlot, plantAtScreen } from './plot-view.mjs?v=geocoder-fallback';
-import { siteStreets } from './streets.mjs?v=geocoder-fallback';
+  hasGardenRoom, litAt, outlineIssue, preparePlot, rayFor, sampleInterval, zoneCells } from './plot-model.mjs?v=geocoder-resilient';
+import { paintPlot, plantAtScreen } from './plot-view.mjs?v=geocoder-resilient';
+import { siteStreets } from './streets.mjs?v=geocoder-resilient';
 import { bindPlantDrag } from './plant-visual.mjs?v=seasons';
 
 const $ = (id) => document.getElementById(id);
@@ -263,7 +263,7 @@ export function mountPlot({ changeDate, changeTime, toggleTime, editBalcony, pla
     if (typeof Worker === 'function') {
       worker?.terminate();
       try {
-        worker = new Worker(new URL('./plot-worker.mjs?v=geocoder-fallback', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./plot-worker.mjs?v=geocoder-resilient', import.meta.url), { type: 'module' });
         worker.onmessage = ({ data }) => {
           if (data.error) fallback();
           else scheduleResult(data.result, data.id);

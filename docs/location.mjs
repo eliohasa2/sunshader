@@ -1,12 +1,13 @@
 import { distanceToPolygon, pointInBuilding, summarizeConditions } from './model.mjs?v=seasons';
-import { overpassStreets, projectFromSite, streetStudyRadius } from './streets.mjs?v=geocoder-fallback';
-import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=geocoder-fallback';
+import { overpassStreets, projectFromSite, streetStudyRadius } from './streets.mjs?v=geocoder-resilient';
+import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=geocoder-resilient';
 
 const geocoder = 'https://photon.komoot.io/api/';
 const nominatimGeocoder = 'https://nominatim.openstreetmap.org/search';
 const overpassEndpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const searchCache = new Map();
 const locationCache = new Map();
+let photonRetiredUntil = 0;
 
 async function json(url, params, timeout = 9000, referrerPolicy = 'no-referrer') {
   const request = new URL(url);
@@ -75,16 +76,31 @@ export async function searchAddress(query) {
   }
   if (searchCache.has(query)) return searchCache.get(query);
   let matches;
-  try {
-    matches = photonMatches(await json(geocoder, { q: query, limit: 6 }, 6000));
-  } catch {
-    // The public Photon instance is a demo service without an availability guarantee,
-    // so the same OpenStreetMap data is picked up from Nominatim when it fails.
-    matches = nominatimMatches(await json(nominatimGeocoder,
-      { q: query, format: 'jsonv2', limit: 6, addressdetails: 1 }, 8000, 'origin'));
+  if (Date.now() < photonRetiredUntil) {
+    matches = await lookupNominatim(query);
+  } else {
+    try {
+      matches = photonMatches(await json(geocoder, { q: query, limit: 6 }, 3000));
+    } catch {
+      // The public Photon instance is a demo service without an availability guarantee.
+      // Retire it for a few minutes and pick up the same OpenStreetMap data from Nominatim.
+      photonRetiredUntil = Date.now() + 300000;
+      matches = await lookupNominatim(query);
+    }
   }
   searchCache.set(query, matches);
   return matches;
+}
+
+async function lookupNominatim(query) {
+  const params = { q: query, format: 'jsonv2', limit: 6, addressdetails: 1 };
+  try {
+    return nominatimMatches(await json(nominatimGeocoder, params, 7000, 'origin'));
+  } catch (error) {
+    if (/Provider returned 4/.test(error.message)) throw error; // Refused or rate limited: retrying will not help.
+    await new Promise((resolve) => setTimeout(resolve, 1000)); // One retry covers transient network failures.
+    return nominatimMatches(await json(nominatimGeocoder, params, 7000, 'origin'));
+  }
 }
 
 function footprintHeight(tags) {

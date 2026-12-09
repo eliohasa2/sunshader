@@ -146,6 +146,16 @@ test('Photon deduplicates results without merging matching street numbers in dif
   assert.equal(request.mock.callCount(), 1);
 });
 
+test('an empty Photon collection stays empty without calling the fallback', async (t) => {
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    return json({ type: 'FeatureCollection', features: [] });
+  });
+  assert.deepEqual(await searchAddress('Unlisted QA address, Sweden'), []);
+  assert.equal(attempts, 1);
+});
+
 test('a temporarily blocked Photon falls back to Nominatim and keeps its address mapping', async (t) => {
   const hosts = [];
   t.mock.method(globalThis, 'fetch', async (input) => {
@@ -166,22 +176,28 @@ test('a temporarily blocked Photon falls back to Nominatim and keeps its address
   }]);
 });
 
-test('search rejects only when both geocoders fail', async (t) => {
+test('after Photon fails, later searches skip the retired service', async (t) => {
+  const hosts = [];
   t.mock.method(globalThis, 'fetch', async (input) => {
-    if (new URL(input).host === 'photon.komoot.io') throw new TypeError('Photon offline');
-    throw new Error('Nominatim offline');
+    hosts.push(new URL(input).host);
+    return json([{ place_id: 1, osm_type: 'node', osm_id: 2, lat: '59.3', lon: '18.0',
+      name: 'Testgatan', address: { road: 'Testgatan', postcode: '111 20', city: 'Stockholm', country: 'Sweden' } }]);
   });
-  await assert.rejects(searchAddress('Offline QA address, Sweden'), /Nominatim offline/);
+  const matches = await searchAddress('Retired QA address, Sweden');
+  assert.deepEqual(hosts, ['nominatim.openstreetmap.org']);
+  assert.equal(matches[0].name, 'Testgatan');
+  assert.equal(matches[0].osmType, 'N');
 });
 
-test('an empty Photon collection stays empty without calling the fallback', async (t) => {
+test('search rejects after Nominatim fails twice, retrying transient errors once', async (t) => {
   let attempts = 0;
-  t.mock.method(globalThis, 'fetch', async () => {
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    assert.equal(new URL(input).host, 'nominatim.openstreetmap.org');
     attempts++;
-    return json({ type: 'FeatureCollection', features: [] });
+    throw new TypeError('Nominatim offline');
   });
-  assert.deepEqual(await searchAddress('Unlisted QA address, Sweden'), []);
-  assert.equal(attempts, 1);
+  await assert.rejects(searchAddress('Offline QA address, Sweden'), /Nominatim offline/);
+  assert.equal(attempts, 2);
 });
 
 test('Overpass ring assembly keeps a courtyard open, removes duplicate ways and honors an exact building ID', () => {
