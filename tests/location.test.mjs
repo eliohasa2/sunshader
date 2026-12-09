@@ -146,13 +146,42 @@ test('Photon deduplicates results without merging matching street numbers in dif
   assert.equal(request.mock.callCount(), 1);
 });
 
-test('a temporarily blocked geocoder can be retried and an empty collection stays empty', async (t) => {
+test('a temporarily blocked Photon falls back to Nominatim and keeps its address mapping', async (t) => {
+  const hosts = [];
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    hosts.push(url.host);
+    if (url.host === 'photon.komoot.io') return json({ error: 'Rate limited' }, 429);
+    assert.equal(url.searchParams.get('format'), 'jsonv2');
+    assert.equal(url.searchParams.get('addressdetails'), '1');
+    return json([{ place_id: 280522871, osm_type: 'way', osm_id: 1879842, lat: '51.5034878', lon: '-0.1276965',
+      name: 'Downing Street', display_name: '10 Downing Street, London',
+      address: { house_number: '10', road: 'Downing Street', postcode: 'SW1A 2AA', city: 'London', country: 'United Kingdom' } }]);
+  });
+  const matches = await searchAddress('10 Downing Street');
+  assert.deepEqual(hosts, ['photon.komoot.io', 'nominatim.openstreetmap.org']);
+  assert.deepEqual(matches, [{
+    name: 'Downing Street 10', subtitle: 'SW1A 2AA, London, United Kingdom', lat: 51.5034878, lon: -0.1276965,
+    locator: 'Address match', street: 'Downing Street', osmId: 1879842, osmType: 'W',
+  }]);
+});
+
+test('search rejects only when both geocoders fail', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    if (new URL(input).host === 'photon.komoot.io') throw new TypeError('Photon offline');
+    throw new Error('Nominatim offline');
+  });
+  await assert.rejects(searchAddress('Offline QA address, Sweden'), /Nominatim offline/);
+});
+
+test('an empty Photon collection stays empty without calling the fallback', async (t) => {
   let attempts = 0;
-  t.mock.method(globalThis, 'fetch', async () => ++attempts === 1 ? json({ error: 'Rate limited' }, 429)
-    : json({ type: 'FeatureCollection', features: [] }));
-  await assert.rejects(searchAddress('Unlisted QA address, Sweden'), /429/);
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    return json({ type: 'FeatureCollection', features: [] });
+  });
   assert.deepEqual(await searchAddress('Unlisted QA address, Sweden'), []);
-  assert.equal(attempts, 2);
+  assert.equal(attempts, 1);
 });
 
 test('Overpass ring assembly keeps a courtyard open, removes duplicate ways and honors an exact building ID', () => {

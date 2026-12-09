@@ -3,17 +3,18 @@ import { overpassStreets, projectFromSite, streetStudyRadius } from './streets.m
 import { fetchVectorFootprints, fetchVectorStreets } from './vector-buildings.mjs?v=property-context';
 
 const geocoder = 'https://photon.komoot.io/api/';
+const nominatimGeocoder = 'https://nominatim.openstreetmap.org/search';
 const overpassEndpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const searchCache = new Map();
 const locationCache = new Map();
 
-async function json(url, params, timeout = 9000) {
+async function json(url, params, timeout = 9000, referrerPolicy = 'no-referrer') {
   const request = new URL(url);
   request.search = new URLSearchParams(params);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const response = await fetch(request, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    const response = await fetch(request, { signal: controller.signal, credentials: 'omit', referrerPolicy });
     if (!response.ok) throw new Error(`Provider returned ${response.status}`);
     return await response.json();
   } finally {
@@ -21,16 +22,7 @@ async function json(url, params, timeout = 9000) {
   }
 }
 
-export async function searchAddress(query) {
-  const coordinate = query.match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
-  if (coordinate) {
-    const lat = Number(coordinate[1]), lon = Number(coordinate[2]);
-    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new RangeError('Latitude must be within ±90° and longitude within ±180°.');
-    const name = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    return [{ name, subtitle: 'Pinned coordinates', lat, lon, locator: 'Coordinates' }];
-  }
-  if (searchCache.has(query)) return searchCache.get(query);
-  const result = await json(geocoder, { q: query, limit: 6 });
+function photonMatches(result) {
   const unique = new Map();
   for (const feature of result.features ?? []) {
     const [lon, lat] = feature?.geometry?.coordinates ?? [];
@@ -46,7 +38,51 @@ export async function searchAddress(query) {
     const label = `${name}${subtitle ? `, ${subtitle}` : ''}`;
     if (!unique.has(label)) unique.set(label, { name, subtitle, lat, lon, locator, street: p.street ?? null, osmId: p.osm_id, osmType: p.osm_type });
   }
-  const matches = [...unique.values()];
+  return [...unique.values()];
+}
+
+function nominatimMatches(result) {
+  const rows = Array.isArray(result) ? result : result?.features ?? [];
+  const unique = new Map();
+  for (const row of rows) {
+    const p = row?.properties ?? row;
+    if (!p) continue;
+    const [lon, lat] = row?.geometry?.coordinates ?? [Number(p.lon), Number(p.lat)];
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+    const address = p.address ?? {};
+    const name = [address.road ?? address.street, address.house_number].filter(Boolean).join(' ')
+      || p.name || address.city || address.town || address.village;
+    if (!name) continue;
+    const locality = address.city || address.town || address.village || address.suburb || address.county;
+    const subtitle = [...new Set([address.postcode, locality, address.country].filter((part) => part && part !== name))].join(', ');
+    const locator = address.house_number ? 'Address match' : 'Approximate location';
+    const label = `${name}${subtitle ? `, ${subtitle}` : ''}`;
+    if (!unique.has(label)) unique.set(label, {
+      name, subtitle, lat, lon, locator, street: address.road ?? address.street ?? null,
+      osmId: p.osm_id, osmType: String(p.osm_type ?? 'N').charAt(0).toUpperCase(),
+    });
+  }
+  return [...unique.values()];
+}
+
+export async function searchAddress(query) {
+  const coordinate = query.match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
+  if (coordinate) {
+    const lat = Number(coordinate[1]), lon = Number(coordinate[2]);
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new RangeError('Latitude must be within ±90° and longitude within ±180°.');
+    const name = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    return [{ name, subtitle: 'Pinned coordinates', lat, lon, locator: 'Coordinates' }];
+  }
+  if (searchCache.has(query)) return searchCache.get(query);
+  let matches;
+  try {
+    matches = photonMatches(await json(geocoder, { q: query, limit: 6 }, 6000));
+  } catch {
+    // The public Photon instance is a demo service without an availability guarantee,
+    // so the same OpenStreetMap data is picked up from Nominatim when it fails.
+    matches = nominatimMatches(await json(nominatimGeocoder,
+      { q: query, format: 'jsonv2', limit: 6, addressdetails: 1 }, 8000, 'origin'));
+  }
   searchCache.set(query, matches);
   return matches;
 }
